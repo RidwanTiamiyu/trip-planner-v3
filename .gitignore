@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+# DEM rasters are too large for GitHub; keep them next to the app on the server instead
+data/*.tif
+!data/dem.tif
+data/*.tiff
+# raw downloads before crop/clean
+data/raw/

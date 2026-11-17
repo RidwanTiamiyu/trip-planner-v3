@@ -1,0 +1,9 @@
+r5py>=1.1,<2
+dash>=3,<4
+plotly>=6
+geopandas>=1
+pandas>=2
+numpy>=2
+shapely>=2
+rasterio>=1.4
+gunicorn

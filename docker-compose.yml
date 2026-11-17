@@ -1,0 +1,17 @@
+services:
+  trip-planner:
+    build: .
+    image: trip-planner:latest
+    restart: unless-stopped
+    ports:
+      - "80:8050"
+    environment:
+      DATA_DIR: /app/data
+      USE_DEM_FOR_ROUTING: "0"
+    volumes:
+      # drop a dem.tif here on the server (too big for git); the app picks it up automatically
+      - ./data:/app/data
+      - r5cache:/root/.cache/r5py
+    mem_limit: 9g
+volumes:
+  r5cache:
