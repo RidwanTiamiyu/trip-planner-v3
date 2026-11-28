@@ -3,8 +3,8 @@ services:
     build: .
     image: trip-planner:latest
     restart: unless-stopped
-    ports:
-      - "80:8050"
+    expose:
+      - "8050"
     environment:
       DATA_DIR: /app/data
       USE_DEM_FOR_ROUTING: "0"
@@ -13,5 +13,26 @@ services:
       - ./data:/app/data
       - r5cache:/root/.cache/r5py
     mem_limit: 5g
+
+  # Front door: serves the app on 80/443 and gets a free HTTPS certificate automatically
+  # when SITE_ADDRESS is a real domain (set in .env). Without .env it serves plain http on :80.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - trip-planner
+    mem_limit: 256m
+
 volumes:
   r5cache:
+  caddy_data:
+  caddy_config:

@@ -55,8 +55,9 @@ R5 keeps the whole network in JVM memory, so the app needs an always-on box with
 
 1. Create an Always Free account, then a **VM.Standard.A1.Flex** instance (Ubuntu 24.04, 2 OCPU, 12 GB).
 2. In the instance's VCN security list, add an ingress rule for TCP port 80.
-3. SSH in and run `deploy/oracle-setup.sh`. It installs Docker, opens port 80, clones this repo, builds and starts the container, and adds a 6-hourly keep-alive request (Oracle reclaims idle free VMs).
-4. Open `http://<public ip>`.
+3. (Optional, recommended) Get a free name at https://www.duckdns.org and point it at the server's public IP. Some ISP filters block bare-IP `http` sites.
+4. SSH in and run `DOMAIN=<name>.duckdns.org bash deploy/oracle-setup.sh` (leave `DOMAIN` off for plain http). It installs Docker, opens ports 80/443, clones this repo, starts the app behind Caddy (automatic HTTPS) and adds a 6-hourly keep-alive request.
+5. Open `https://<name>.duckdns.org` (or `http://<public ip>`).
 
 Update later with `cd ~/trip-planner && git pull && sudo docker compose up -d --build`.
 
