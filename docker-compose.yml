@@ -12,6 +12,6 @@ services:
       # drop a dem.tif here on the server (too big for git); the app picks it up automatically
       - ./data:/app/data
       - r5cache:/root/.cache/r5py
-    mem_limit: 9g
+    mem_limit: 5g
 volumes:
   r5cache:

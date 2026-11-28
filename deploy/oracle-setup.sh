@@ -4,6 +4,7 @@
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/tml-ncat/Multimodal-Trip-Planner.git}"
+BRANCH="${BRANCH:-v2}"
 APP_DIR="$HOME/trip-planner"
 
 echo "== 1/5 Docker"
@@ -25,7 +26,7 @@ sudo netfilter-persistent save >/dev/null 2>&1 || true
 echo "   (also add an Ingress rule for TCP 80 in the VCN security list in the Oracle console)"
 
 echo "== 3/5 Code"
-if [ -d "$APP_DIR/.git" ]; then git -C "$APP_DIR" pull; else git clone "$REPO_URL" "$APP_DIR"; fi
+if [ -d "$APP_DIR/.git" ]; then git -C "$APP_DIR" pull; else git clone -b "$BRANCH" "$REPO_URL" "$APP_DIR"; fi
 
 echo "== 4/5 Build + run"
 cd "$APP_DIR"

@@ -51,7 +51,7 @@ Refresh everything with `bash scripts/update_data.sh` (`REFRESH_OSM=1` to also r
 
 ## Deploy for free (Oracle Cloud Always Free)
 
-R5 keeps the whole network in JVM memory, so the app needs an always-on box with a few GB of RAM. Oracle's Always Free Ampere A1 tier (2 OCPU / 12 GB) fits and costs nothing.
+R5 keeps the whole network in JVM memory, so the app needs an always-on box with a few GB of RAM. Oracle's Always Free Ampere A1 tier (1 OCPU / 6 GB (resizable to 2 / 12 for free)) fits and costs nothing.
 
 1. Create an Always Free account, then a **VM.Standard.A1.Flex** instance (Ubuntu 24.04, 2 OCPU, 12 GB).
 2. In the instance's VCN security list, add an ingress rule for TCP port 80.

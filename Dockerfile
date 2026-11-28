@@ -10,7 +10,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # r5py config: JVM heap cap (the VM has 12 GB; leave room for Python + OS)
-ARG R5_MAX_MEMORY=6G
+ARG R5_MAX_MEMORY=4G
 RUN printf "max-memory: ${R5_MAX_MEMORY}\n" > /etc/r5py.yml
 
 # Pre-fetch the R5 jar into the image so first boot doesn't need GitHub
@@ -20,7 +20,8 @@ COPY app ./app
 COPY scripts ./scripts
 COPY data ./data
 
-ENV DATA_DIR=/app/data PORT=8050
+ENV DATA_DIR=/app/data PORT=8050 \
+    JAVA_TOOL_OPTIONS="-Xms2g -XX:+AlwaysPreTouch"
 EXPOSE 8050
 HEALTHCHECK --interval=60s --timeout=10s --start-period=240s CMD curl -fs http://localhost:8050/ || exit 1
 
