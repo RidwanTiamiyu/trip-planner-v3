@@ -56,7 +56,16 @@ def fmt_dur(seconds: float) -> str:
 
 
 def fmt_clock(dt: datetime) -> str:
-    return dt.strftime("%-I:%M %p")
+    """'6:45 AM' (portable: '%-I' only works on Linux/Mac, not Windows)."""
+    return f"{dt.hour % 12 or 12}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
+
+
+def fmt_date(d, weekday: bool = False, year: bool = False) -> str:
+    """'Sun, Nov 29' / 'Nov 29, 2026' without platform-specific strftime flags."""
+    txt = f"{d:%b} {d.day}"
+    if weekday:
+        txt = f"{d:%a}, {txt}"
+    return f"{txt}, {d.year}" if year else txt
 
 
 def fmt_money(x: float | None) -> str:
@@ -162,7 +171,7 @@ def _no_transit(leg, sched, o, departure, access):
     leg["facts"] = [[f"{access.title()} the whole way instead", fmt_dur(leg["seconds"])]] + \
         [f for f in leg["facts"] if f[0] == "Distance"]
     if sched and not sched.in_range(departure.date()):
-        leg["no_transit"] = {"text": f"Bus schedules on file cover {sched.start:%b %-d, %Y} to {sched.end:%b %-d, %Y}. "
+        leg["no_transit"] = {"text": f"Bus schedules on file cover {fmt_date(sched.start, year=True)} to {fmt_date(sched.end, year=True)}. "
                                      "Pick a date in that range."}
         return leg
     # look a little ahead: a bus leaving in the next few minutes is usually one you can't walk to in time
@@ -170,7 +179,7 @@ def _no_transit(leg, sched, o, departure, access):
     if nxt:
         when, stop, route = nxt
         same_day = when.date() == departure.date()
-        day = "" if same_day else f" on {when:%a, %b %-d}"
+        day = "" if same_day else f" on {fmt_date(when, weekday=True)}"
         leg["no_transit"] = {"text": f"No buses near your start at this time. Next bus: Route {route} at "
                                      f"{fmt_clock(when)}{day}, from {stop}.",
                              "next": when.isoformat()}

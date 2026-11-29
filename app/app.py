@@ -138,7 +138,7 @@ app = Dash(__name__, title="Durham Multimodal Trip Planner", suppress_callback_e
            meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}])
 server = app.server
 
-HOURS = [{"label": datetime(2000, 1, 1, h).strftime("%-I %p"), "value": h} for h in range(24)]
+HOURS = [{"label": f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}", "value": h} for h in range(24)]
 MINUTES = [{"label": f"{m:02d}", "value": m} for m in range(0, 60, 5)]
 CRITERIA = [
     {"label": "Fastest", "value": "total_time"},
@@ -165,7 +165,7 @@ def leg_mode(i):
 
 
 def subtitle():
-    feed = f" Bus schedules (GoDurham) on file through {sched.end:%b %-d, %Y}." if sched else ""
+    feed = f" Bus schedules (GoDurham) on file through {planner.fmt_date(sched.end, year=True)}." if sched else ""
     return ("Compare bus, bike, walking, driving and ride-hail trips within Durham and nearby areas "
             f"(the outlined box on the map).{feed}")
 
@@ -456,7 +456,7 @@ def results_cb(result, selected):
     selected = selected if selected is not None and selected < len(plans) else 0
     details, suggest = plan_details(plans[selected], result["departure"])
     when = datetime.fromisoformat(result["departure"])
-    stamp = html.P(f"Leaving {when:%a %b %-d} at {planner.fmt_clock(when)}", className="hint")
+    stamp = html.P(f"Leaving {planner.fmt_date(when, weekday=True)} at {planner.fmt_clock(when)}", className="hint")
     if result["kind"] == "compare":
         return [stamp, compare_table(plans, selected), html.P("Click a row to see that route.", className="hint"),
                 html.Div(details, className="detail-card")], suggest
