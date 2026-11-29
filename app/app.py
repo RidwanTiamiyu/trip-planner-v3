@@ -1,6 +1,8 @@
 """Durham, NC Multimodal Trip Planner: Dash UI over r5py (R5)."""
 from __future__ import annotations
 
+import proj_env  # noqa: F401  (must run before rasterio/pyproj load)
+
 import logging
 import os
 import re
