@@ -62,7 +62,15 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ari
 .gmaps { display: inline-block; margin: 4px 0 8px; font-size: 14px; color: var(--accent); font-weight: 600; text-decoration: none; }
 .gmaps:hover { text-decoration: underline; }
 
-.map { height: 72vh; min-height: 420px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.map-wrap { position: relative; height: 72vh; min-height: 420px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.map-wrap .leaflet-container { cursor: crosshair; font: inherit; }
+.legend { position: absolute; top: 10px; right: 10px; z-index: 1000; background: rgba(255,255,255,.95); border: 1px solid var(--line);
+          border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.7; pointer-events: none; }
+.legend:empty { display: none; }
+.swatch { display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
+.pin-label { font-weight: 600; font-size: 12px; padding: 1px 6px; }
+.compare .row.pending .row-time, .compare .row.pending .row-note { color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
 .footer { color: var(--muted); font-size: 12px; padding: 10px 4px 20px; line-height: 1.5; }
 .footer a { color: var(--muted); }
 
@@ -72,7 +80,7 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ari
   .header h1 { font-size: 20px; }
   .main { grid-template-columns: 1fr; }
   .panel { padding: 12px; }
-  .map { height: 60vh; min-height: 340px; }
+  .map-wrap { height: 60vh; min-height: 340px; }
   .compare .row { grid-template-columns: 1fr auto 70px 56px; padding: 11px 10px; }
   .dep-row { grid-template-columns: 1fr 1fr; }
   .dep-row .SingleDatePicker { grid-column: 1 / -1; }

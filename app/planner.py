@@ -10,6 +10,7 @@ import pandas as pd
 from shapely.geometry import LineString
 
 import routing
+import schedule
 import slopes
 
 log = logging.getLogger(__name__)
@@ -28,19 +29,15 @@ MODE_LABEL = {
     "WALK": "Walk",
 }
 COMPARE_ORDER = ["TRANSIT_WALK", "TRANSIT_BIKE", "CAR", "SHARED_RIDE", "BICYCLE", "WALK"]
+TRANSIT_MODES = ("TRANSIT_WALK", "TRANSIT_BIKE")
 COLORS = {"walk": "#6b7280", "bike": "#16a34a", "drive": "#7c3aed", "ride": "#ea580c", "bus": "#1f6fd1"}
 GMAPS_TRAVELMODE = {"TRANSIT_WALK": "transit", "TRANSIT_BIKE": "transit", "CAR": "driving",
                     "SHARED_RIDE": "driving", "BICYCLE": "bicycling", "WALK": "walking"}
 
 
-def _itineraries(network, o, d, ui_mode, departure, cache):
-    """R5 call with a per-request memo: ride-hail uses the same street route as driving."""
-    key = (tuple(o), tuple(d), "CAR" if ui_mode == "SHARED_RIDE" else ui_mode, departure)
-    if cache is None:
-        return routing.itineraries(network, o, d, ui_mode, departure)
-    if key not in cache:
-        cache[key] = routing.itineraries(network, o, d, ui_mode, departure)
-    return cache[key]
+def _itineraries(network, o, d, ui_mode, departure, cache=None):
+    """routing.itineraries is memoised; `cache` is kept for call-site compatibility."""
+    return routing.itineraries(network, o, d, ui_mode, departure)
 
 
 class NoRoute(Exception):
@@ -167,24 +164,37 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None)
 
 
 def _no_transit(leg, sched, o, departure, access):
+    """Explain why a bus trip came back as walk/bike only, and offer the next bus when that helps."""
     leg["status"] = "no_transit"
+    other = "walking" if access == "walk" else "biking"
     leg["facts"] = [[f"{access.title()} the whole way instead", fmt_dur(leg["seconds"])]] + \
         [f for f in leg["facts"] if f[0] == "Distance"]
-    if sched and not sched.in_range(departure.date()):
-        leg["no_transit"] = {"text": f"Bus schedules on file cover {fmt_date(sched.start, year=True)} to {fmt_date(sched.end, year=True)}. "
-                                     "Pick a date in that range."}
+    if not sched:
+        leg["no_transit"] = {"text": "No bus option found for this trip."}
         return leg
-    # look a little ahead: a bus leaving in the next few minutes is usually one you can't walk to in time
-    nxt = sched.next_departure(o[0], o[1], departure + timedelta(minutes=15)) if sched else None
+    if not sched.in_range(departure.date()):
+        leg["no_transit"] = {"text": f"Bus schedules on file cover {fmt_date(sched.start, year=True)} to "
+                                     f"{fmt_date(sched.end, year=True)}. Pick a date in that range."}
+        return leg
+    radius = schedule.NEARBY_STOP_M if access == "walk" else schedule.NEARBY_STOP_M * 2.5
+    if sched.stops_near(o[0], o[1], radius).empty:
+        leg["no_transit"] = {"text": f"No bus stops within a 10-minute {access} of your start."}
+        return leg
+    soon = sched.next_departure(o[0], o[1], departure, radius_m=radius)
+    if soon and soon[0] - departure <= timedelta(minutes=30):
+        # buses are running nearby: the bus just isn't worth it for this trip
+        leg["no_transit"] = {"text": f"Buses are running near you, but none gets you there faster than {other} "
+                                     "the whole way (or the bus trip would take over 2 hours)."}
+        return leg
+    # look a little ahead: a bus leaving in the next few minutes is usually one you can't reach in time
+    nxt = sched.next_departure(o[0], o[1], departure + timedelta(minutes=15), radius_m=radius)
     if nxt:
         when, stop, route = nxt
-        same_day = when.date() == departure.date()
-        day = "" if same_day else f" on {fmt_date(when, weekday=True)}"
+        day = "" if when.date() == departure.date() else f" on {fmt_date(when, weekday=True)}"
         leg["no_transit"] = {"text": f"No buses near your start at this time. Next bus: Route {route} at "
-                                     f"{fmt_clock(when)}{day}, from {stop}.",
-                             "next": when.isoformat()}
+                                     f"{fmt_clock(when)}{day}, from {stop}.", "next": when.isoformat()}
     else:
-        leg["no_transit"] = {"text": "No bus stops within walking distance of your start, or no service in the next week."}
+        leg["no_transit"] = {"text": "No bus service near your start in the next week."}
     return leg
 
 
@@ -246,6 +256,17 @@ def plan(network, sched, stops, leg_modes, departure, criteria, cache=None) -> d
         "cost": None if any(c is None for c in costs) else sum(costs),
         "label": MODE_LABEL[leg_modes[0]] if len(set(leg_modes)) == 1 else " / ".join(MODE_LABEL[m] for m in leg_modes),
     }
+
+
+def pending(stops, mode) -> dict:
+    return {"modes": [mode] * (len(stops) - 1), "stops": [list(x) for x in stops], "status": "pending",
+            "label": MODE_LABEL[mode]}
+
+
+def compare_fast(network, sched, stops, departure, criteria) -> list[dict]:
+    """Street modes now (they take milliseconds); bus modes come back as placeholders for the UI to fill in."""
+    return [pending(stops, m) if m in TRANSIT_MODES else plan(network, sched, stops, [m] * (len(stops) - 1), departure, criteria)
+            for m in COMPARE_ORDER]
 
 
 def compare(network, sched, stops, departure, criteria) -> list[dict]:

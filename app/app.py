@@ -4,9 +4,11 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
+from collections import OrderedDict
 from datetime import date, datetime, timedelta
 
-import numpy as np
+import dash_leaflet as dl
 from dash import ALL, Dash, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
@@ -29,7 +31,10 @@ log.info("Network ready. DEM tiles: %s", [p.name for p in routing.DEM_PATHS])
 
 MIN_LON, MIN_LAT, MAX_LON, MAX_LAT = routing.BBOX
 CENTER = {"lat": 35.9940, "lon": -78.8986}
-MAP_STYLE = os.environ.get("MAP_STYLE", "carto-positron")
+COVER = [[MIN_LAT, MIN_LON], [MAX_LAT, MAX_LON]]
+TILE_URL = os.environ.get("MAP_TILES", "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png")
+TILE_ATTR = ('&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors '
+             '&copy; <a href="https://carto.com/attributions">CARTO</a>')
 MAX_STOPS = 5  # start + up to 4 destinations
 MODES = [  # (id suffix, label)
     ("COMPARE", "Compare all"),
@@ -56,81 +61,46 @@ def to_value(lat, lon):
     return f"{lat:.6f},{lon:.6f}"
 
 
-# ---------------------------------------------------------------- map
-def _click_grid():
-    """Invisible points: Plotly only reports clicks on data points, so we blanket the area with them.
-    Dense inside the coverage box, sparse just outside (so we can say 'that's outside our area')."""
-    step = 0.003
-    lat, lon = np.meshgrid(np.arange(MIN_LAT, MAX_LAT + step, step), np.arange(MIN_LON, MAX_LON + step, step))
-    olat, olon = np.meshgrid(np.arange(MIN_LAT - 0.15, MAX_LAT + 0.15, 0.02), np.arange(MIN_LON - 0.2, MAX_LON + 0.2, 0.02))
-    outside = ~((olat >= MIN_LAT) & (olat <= MAX_LAT) & (olon >= MIN_LON) & (olon <= MAX_LON))
-    lats = np.concatenate([lat.ravel(), olat[outside]]).round(4)
-    lons = np.concatenate([lon.ravel(), olon[outside]]).round(4)
-    return {"type": "scattermap", "mode": "markers", "lat": lats.tolist(), "lon": lons.tolist(),
-            "marker": {"size": 8, "opacity": 0}, "hoverinfo": "none", "showlegend": False, "name": "grid"}
-
-
-GRID = _click_grid()
-OUTLINE = {"type": "scattermap", "mode": "lines", "name": "Coverage area", "showlegend": False, "hoverinfo": "skip",
-           "lon": [MIN_LON, MAX_LON, MAX_LON, MIN_LON, MIN_LON], "lat": [MIN_LAT, MIN_LAT, MAX_LAT, MAX_LAT, MIN_LAT],
-           "line": {"color": "#94a3b8", "width": 2}}
-
-
-def fit_view(lats, lons, size=(1300, 700)):
-    """Center/zoom that fits the points in a map of `size` px. Plotly's maplibre maps use 512 px tiles."""
-    lats = [x for x in lats if x is not None]
-    lons = [x for x in lons if x is not None]
-    if not lats:
-        lats, lons = [MIN_LAT, MAX_LAT], [MIN_LON, MAX_LON]
-    w, h = size
-    lat_span = max(max(lats) - min(lats), 0.004)
-    lon_span = max(max(lons) - min(lons), 0.004)
-    px_per_deg = 512 / 360
-    zoom_w = np.log2(w / (lon_span * px_per_deg))
-    zoom_h = np.log2(h / (lat_span * px_per_deg / np.cos(np.radians(np.mean(lats)))))
-    return {"lat": (max(lats) + min(lats)) / 2, "lon": (max(lons) + min(lons)) / 2}, float(np.clip(min(zoom_w, zoom_h) - 0.25, 8, 16))
-
-
-def map_size(vw):
-    """Approximate map size in px from the browser window (sent by a clientside callback)."""
-    if not vw:
-        return 1300, 700
-    w, h = vw
-    return (min(w, 1500) - 26, max(0.72 * h, 420)) if w > 900 else (w - 18, max(0.6 * h, 340))
-
-
+# ---------------------------------------------------------------- map (Leaflet: clicks give the exact point)
 def stop_labels(n):
     if n <= 2:
         return ["Start", "Destination"][:n]
     return ["Start"] + [f"Stop {k}" for k in range(1, n - 1)] + ["End"]
 
 
-def build_figure(points, plan, revision, size=(1300, 700)):
-    data = [GRID, OUTLINE]
-    lats, lons = [], []
-    if plan and plan.get("legs"):
-        multi = len(plan["legs"]) > 1
-        for k, leg in enumerate(plan["legs"]):
-            for ln in leg["lines"]:
-                name = f"Segment {k + 1}: {ln['name']}" if multi else ln["name"]
-                data.append({"type": "scattermap", "mode": "lines", "lon": ln["lons"], "lat": ln["lats"], "name": name,
-                             "line": {"width": 4, "color": ln["color"]}, "hoverinfo": "name"})
-                lats += ln["lats"]
-                lons += ln["lons"]
-    if points:
-        colors = ["#16a34a"] + ["#6b7280"] * (len(points) - 2) + ["#dc2626"] if len(points) > 1 else ["#16a34a"]
-        data.append({"type": "scattermap", "mode": "markers+text", "lat": [p[0] for p in points], "lon": [p[1] for p in points],
-                     "text": stop_labels(len(points)), "textposition": "top right", "showlegend": False, "hoverinfo": "text",
-                     "marker": {"size": 13, "color": colors[:len(points)]}, "textfont": {"size": 13, "color": "#111827"}})
-        lats += [p[0] for p in points]
-        lons += [p[1] for p in points]
-    center, zoom = fit_view(lats, lons, size) if (plan and plan.get("legs")) else fit_view([], [], size)
-    return {"data": data, "layout": {
-        "map": {"style": MAP_STYLE, "center": center, "zoom": zoom},
-        "margin": {"l": 0, "r": 0, "t": 0, "b": 0}, "clickmode": "event", "hoverdistance": -1,
-        "legend": {"x": 0.01, "y": 0.99, "bgcolor": "rgba(255,255,255,0.9)", "font": {"size": 13}},
-        "uirevision": revision,
-    }}
+def map_component():
+    return html.Div(className="map-wrap", children=[
+        dl.Map(id="map", center=[CENTER["lat"], CENTER["lon"]], zoom=11, doubleClickZoom=False,
+               viewport={"bounds": COVER, "transition": "fitBounds"}, style={"width": "100%", "height": "100%"},
+               children=[
+                   dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=19),
+                   dl.Rectangle(bounds=COVER, fill=False, color="#94a3b8", weight=2, dashArray="6 6", interactive=False),
+                   dl.LayerGroup(id="route-layer"),
+                   dl.LayerGroup(id="pin-layer"),
+               ]),
+        html.Div(id="legend", className="legend"),
+    ])
+
+
+def segments(lons, lats):
+    """Our lines are lon/lat lists with None between pieces; Leaflet wants [[lat, lon], ...] per piece."""
+    out, cur = [], []
+    for x, y in zip(lons, lats):
+        if x is None or y is None:
+            if len(cur) > 1:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append([y, x])
+    if len(cur) > 1:
+        out.append(cur)
+    return out
+
+
+def padded_bounds(lats, lons, pad=0.12):
+    s_, n_, w_, e_ = min(lats), max(lats), min(lons), max(lons)
+    dy, dx = max(n_ - s_, 0.004) * pad, max(e_ - w_, 0.004) * pad
+    return [[s_ - dy, w_ - dx], [n_ + dy, e_ + dx]]
 
 
 # ---------------------------------------------------------------- layout
@@ -178,7 +148,11 @@ def serve_layout():
         dcc.Store(id="n-stops", data=2),
         dcc.Store(id="suggest"),
         dcc.Store(id="recalc", data=0),
-        dcc.Store(id="vw"),
+        dcc.Store(id="tw-done"),
+        dcc.Store(id="tb-done"),
+        dcc.Store(id="render-key"),
+        dcc.Store(id="map-key"),
+        dcc.Interval(id="poll", interval=700, disabled=True),
         html.Header(className="header", children=[
             html.H1("Durham, NC Multimodal Trip Planner"),
             html.P(subtitle(), className="sub")]),
@@ -217,8 +191,7 @@ def serve_layout():
                     "Pick a start and a destination, then press Plan trip.", className="hint"))]),
             ]),
         ]),
-        dcc.Graph(id="map", figure=build_figure([], None, "start"), className="map",
-                  config={"scrollZoom": True, "displaylogo": False, "modeBarButtonsToRemove": ["select2d", "lasso2d"]}),
+        map_component(),
         html.Footer(className="footer", children=[
             "Map data © ", html.A("OpenStreetMap contributors", href="https://www.openstreetmap.org/copyright", target="_blank"),
             ". Bus schedules: GoDurham. Routing: R5 via r5py. Address search: Photon by komoot. "
@@ -291,8 +264,8 @@ def stops_cb(click, *args):
         return out(opts, vals, n - 1, "")
 
     if trig == "map" and click:
-        p = click["points"][0]
-        lat, lon = p["lat"], p["lon"]
+        ll = click.get("latlng")
+        lat, lon = (ll["lat"], ll["lng"]) if isinstance(ll, dict) else (ll[0], ll[1])
         if not routing.in_coverage(lat, lon):
             return out(message="That spot is outside the area this planner covers. Pick a point inside the outlined box.")
         empty = [i for i in range(n) if not values[i]]
@@ -331,7 +304,7 @@ MODE_IDS = [f"mode-{m}" for m, _ in MODES]
     + [Input(b, "n_clicks") for b in MODE_IDS],
     [State(s, "value") for s in STOP_IDS] + [State("n-stops", "data")] + [State(f"leg-mode-{i}", "value") for i in range(MAX_STOPS - 1)]
     + [State("trip-mode", "value"), State("dep-radio", "value"), State("dep-date", "date"), State("dep-hour", "value"),
-       State("dep-minute", "value"), State("selected-mode", "data")],
+       State("dep-minute", "value"), State("selected-mode", "data"), State("result", "data")],
     prevent_initial_call=True,
 )
 def plan_cb(_calc, criteria, _recalc, _reset, *args):
@@ -339,7 +312,7 @@ def plan_cb(_calc, criteria, _recalc, _reset, *args):
     values = rest[:MAX_STOPS]
     n = rest[MAX_STOPS] or 2
     leg_modes = list(rest[MAX_STOPS + 1: MAX_STOPS + 1 + MAX_STOPS - 1])
-    trip_mode, dep_radio, dep_date, dep_hour, dep_minute, selected = rest[2 * MAX_STOPS:]
+    trip_mode, dep_radio, dep_date, dep_hour, dep_minute, selected, prev = rest[2 * MAX_STOPS:]
     trig = ctx.triggered_id
 
     def classes(sel):
@@ -362,13 +335,20 @@ def plan_cb(_calc, criteria, _recalc, _reset, *args):
         departure = datetime.combine(date.fromisoformat(dep_date[:10]), datetime.min.time()).replace(hour=int(dep_hour), minute=int(dep_minute))
     else:
         departure = routing.local_now()
+        # switching mode or bus preference for the same trip a moment later: keep the same "now" so cached results
+        # are reused (R5 is only asked again when the trip or time really changes)
+        if prev and trig != "calc":
+            before = datetime.fromisoformat(prev["departure"])
+            same_stops = prev["plans"] and prev["plans"][0].get("stops") == [list(s) for s in stops]
+            if same_stops and timedelta(0) <= departure - before <= timedelta(minutes=10):
+                departure = before
 
     n_legs = len(stops) - 1
     if trip_mode == "different":
         plans = [planner.plan(network, sched, stops, [m or "TRANSIT_WALK" for m in leg_modes[:n_legs]], departure, criteria)]
         kind = "single"
     elif selected == "COMPARE":
-        plans = planner.compare(network, sched, stops, departure, criteria)
+        plans = planner.compare_fast(network, sched, stops, departure, criteria)  # bus rows filled in by fill_* below
         kind = "compare"
     else:
         plans = [planner.plan(network, sched, stops, [selected] * n_legs, departure, criteria)]
@@ -377,8 +357,52 @@ def plan_cb(_calc, criteria, _recalc, _reset, *args):
     # default selection: fastest plan that actually works as asked
     ok = [k for k, p in enumerate(plans) if p["status"] == "ok"]
     best = min(ok, key=lambda k: plans[k]["seconds"]) if ok else 0
-    result = {"kind": kind, "plans": plans, "departure": departure.isoformat(), "id": f"{datetime.now().timestamp()}"}
+    result = {"kind": kind, "plans": plans, "departure": departure.isoformat(), "criteria": criteria,
+              "id": f"{datetime.now().timestamp()}"}
     return [result, best, selected, ""] + classes(selected)
+
+
+# Bus rows of Compare all are computed by separate callbacks after the fast modes are on screen. Their results go
+# into this in-process store (one gunicorn worker) and the page polls for them: if the bus results were Dash
+# outputs feeding the results panel, Dash would hold the whole panel back until the slowest bus query finished.
+FILLS: OrderedDict = OrderedDict()
+FILLS_LOCK = threading.Lock()
+
+
+def _fill(result, mode):
+    if not result or result.get("kind") != "compare":
+        raise PreventUpdate
+    idx = next((k for k, p in enumerate(result["plans"]) if p["status"] == "pending" and p["modes"][0] == mode), None)
+    if idx is None:
+        raise PreventUpdate
+    stops = [tuple(x) for x in result["plans"][idx]["stops"]]
+    plan = planner.plan(network, sched, stops, [mode] * (len(stops) - 1),
+                        datetime.fromisoformat(result["departure"]), result.get("criteria", "total_time"))
+    with FILLS_LOCK:
+        FILLS.setdefault(result["id"], {})[idx] = plan
+        FILLS.move_to_end(result["id"])
+        while len(FILLS) > 200:
+            FILLS.popitem(last=False)
+    return idx
+
+
+@app.callback(Output("tw-done", "data"), Input("result", "data"), prevent_initial_call=True)
+def fill_transit_walk(result):
+    return _fill(result, "TRANSIT_WALK")
+
+
+@app.callback(Output("tb-done", "data"), Input("result", "data"), prevent_initial_call=True)
+def fill_transit_bike(result):
+    return _fill(result, "TRANSIT_BIKE")
+
+
+def merged_plans(result):
+    plans = list(result["plans"])
+    with FILLS_LOCK:
+        for idx, plan in FILLS.get(result["id"], {}).items():
+            if idx < len(plans):
+                plans[idx] = plan
+    return plans
 
 
 @app.callback(Output("selected-plan", "data", allow_duplicate=True),
@@ -395,6 +419,8 @@ def facts_list(facts):
 
 
 def plan_details(plan, departure):
+    if plan["status"] == "pending":
+        return html.P(f"Working out {plan['label'].lower()} options…", className="hint"), None
     if plan["status"] == "error":
         return html.Div(className="notice error", children=plan["error"]), None
     legs = plan["legs"]
@@ -431,7 +457,9 @@ def compare_table(plans, selected):
     fastest = min(ok, key=lambda p: p["seconds"]) if ok else None
     rows = []
     for k, p in enumerate(plans):
-        if p["status"] == "error":
+        if p["status"] == "pending":
+            time_txt, cost_txt, note = "…", "", "Calculating"
+        elif p["status"] == "error":
             time_txt, cost_txt, note = "n/a", "", "No route"
         elif p["status"] == "no_transit":
             time_txt, cost_txt, note = "No bus", "", "See details"
@@ -440,50 +468,90 @@ def compare_table(plans, selected):
             note = "Fastest" if p is fastest else ""
         label = planner.MODE_LABEL[p["modes"][0]]
         rows.append(html.Div(id={"type": "plan-row", "index": k}, n_clicks=0, role="button",
-                             className="row" + (" sel" if k == selected else "") + (" dim" if p["status"] != "ok" else ""),
+                             className="row" + (" sel" if k == selected else "") + (" dim" if p["status"] != "ok" else "")
+                             + (" pending" if p["status"] == "pending" else ""),
                              children=[html.Span(label, className="row-mode"),
                                        html.Span(note, className="badge" if note == "Fastest" else "row-note"),
                                        html.Span(time_txt, className="row-time"), html.Span(cost_txt, className="row-cost")]))
     return html.Div(rows, className="compare")
 
 
-@app.callback(Output("results", "children"), Output("suggest", "data"),
-              Input("result", "data"), Input("selected-plan", "data"))
-def results_cb(result, selected):
+@app.callback(Output("results", "children"), Output("suggest", "data"), Output("poll", "disabled"), Output("render-key", "data"),
+              Input("result", "data"), Input("selected-plan", "data"), Input("poll", "n_intervals"), State("render-key", "data"))
+def results_cb(result, selected, _tick, last_key):
     if not result:
-        return html.P("Pick a start and a destination, then press Plan trip.", className="hint"), None
-    plans = result["plans"]
+        return html.P("Pick a start and a destination, then press Plan trip.", className="hint"), None, True, None
+    plans = merged_plans(result)
+    waiting = any(p["status"] == "pending" for p in plans)
+    key = [result["id"], selected, [p["status"] for p in plans]]
+    if ctx.triggered_id == "poll" and key == last_key:
+        return no_update, no_update, not waiting, no_update  # nothing new yet
     selected = selected if selected is not None and selected < len(plans) else 0
     details, suggest = plan_details(plans[selected], result["departure"])
     when = datetime.fromisoformat(result["departure"])
     stamp = html.P(f"Leaving {planner.fmt_date(when, weekday=True)} at {planner.fmt_clock(when)}", className="hint")
     if result["kind"] == "compare":
         return [stamp, compare_table(plans, selected), html.P("Click a row to see that route.", className="hint"),
-                html.Div(details, className="detail-card")], suggest
-    return [stamp, html.Div(details, className="detail-card")], suggest
+                html.Div(details, className="detail-card")], suggest, not waiting, key
+    return [stamp, html.Div(details, className="detail-card")], suggest, not waiting, key
 
 
-app.clientside_callback("function(_) { return [window.innerWidth, window.innerHeight]; }",
-                        Output("vw", "data"), Input("selected-mode", "data"))
-
-
-@app.callback(Output("map", "figure"),
+@app.callback(Output("route-layer", "children"), Output("pin-layer", "children"), Output("legend", "children"),
+              Output("map", "viewport"), Output("map-key", "data"),
               [Input(s, "value") for s in STOP_IDS] + [Input("result", "data"), Input("selected-plan", "data"),
-                                                       Input("n-stops", "data"), Input("vw", "data")])
+                                                       Input("n-stops", "data"), Input("poll", "n_intervals")],
+              State("map-key", "data"))
 def map_cb(*args):
-    values, result, selected, n, vw = args[:MAX_STOPS], args[MAX_STOPS], args[MAX_STOPS + 1], args[MAX_STOPS + 2] or 2, args[MAX_STOPS + 3]
+    values = args[:MAX_STOPS]
+    result, selected, n, _tick, last_key = args[MAX_STOPS:MAX_STOPS + 5]
+    n = n or 2
     points = [parse_value(v) for v in values[:n] if v and v != "none"]
     plan = None
-    revision = "pins"
+    key = None
     if result and result.get("plans"):
-        selected = selected if selected is not None and selected < len(result["plans"]) else 0
-        plan = result["plans"][selected]
-        revision = f"{result['id']}-{selected}"
-        # once the stops change, the old route no longer matches: hide it
+        plans = merged_plans(result)
+        selected = selected if selected is not None and selected < len(plans) else 0
+        plan = plans[selected]
+        key = [result["id"], selected, plan["status"]]
+        if ctx.triggered_id == "poll" and key == last_key:
+            raise PreventUpdate  # the route on screen is already up to date
         planned = [tuple(round(c, 5) for c in p) for p in (plan.get("stops") or [])]
-        if planned and planned != [tuple(round(c, 5) for c in p) for p in points]:
-            plan, revision = None, "pins"
-    return build_figure(points, plan, revision, map_size(vw))
+        if planned != [tuple(round(c, 5) for c in p) for p in points]:
+            plan = None  # the stops changed since this was planned: hide the stale route
+
+    lines, legend, lats, lons = [], [], [], []
+    if plan and plan.get("legs"):
+        multi = len(plan["legs"]) > 1
+        seen = set()
+        for k, leg in enumerate(plan["legs"]):
+            for ln in leg["lines"]:
+                walkish = ln["name"] in ("Walk", "Walk instead")
+                for seg in segments(ln["lons"], ln["lats"]):
+                    # style goes in pathOptions: Leaflet only updates that one in place (plain color= sticks
+                    # to whatever the line was first drawn with when the route changes)
+                    lines.append(dl.Polyline(positions=seg, interactive=False, pathOptions={
+                        "color": ln["color"], "weight": 5, "opacity": 0.9, "dashArray": "2 9" if walkish else None}))
+                lats += [y for y in ln["lats"] if y is not None]
+                lons += [x for x in ln["lons"] if x is not None]
+                name = f"Segment {k + 1}: {ln['name']}" if multi else ln["name"]
+                if name not in seen:
+                    seen.add(name)
+                    legend.append(html.Div([html.Span(className="swatch", style={"background": ln["color"]}), name]))
+
+    colors = ["#16a34a"] + ["#6b7280"] * max(len(points) - 2, 0) + (["#dc2626"] if len(points) > 1 else [])
+    pins = [dl.CircleMarker(center=[p[0], p[1]], radius=9, interactive=False,
+                            pathOptions={"color": "#ffffff", "weight": 3, "fillColor": c, "fillOpacity": 1},
+                            children=dl.Tooltip(lbl, permanent=True, direction="right", className="pin-label"))
+            for p, c, lbl in zip(points, colors, stop_labels(len(points)))]
+
+    trig = ctx.triggered_id
+    viewport = no_update
+    if lines and trig in ("result", "poll", "selected-plan"):
+        viewport = {"bounds": padded_bounds(lats + [p[0] for p in points], lons + [p[1] for p in points]),
+                    "transition": "flyToBounds"}
+    elif trig is None:
+        viewport = {"bounds": COVER, "transition": "fitBounds"}
+    return lines, pins, legend, viewport, key
 
 
 @app.callback(Output("dep-radio", "value"), Output("dep-date", "date"), Output("dep-hour", "value"),

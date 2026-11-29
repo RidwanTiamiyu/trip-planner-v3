@@ -1,5 +1,6 @@
 r5py>=1.1,<2
 dash>=3,<4
+dash-leaflet>=1.1,<2
 plotly>=6
 geopandas>=1
 pandas>=2

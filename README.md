@@ -43,7 +43,9 @@ First start builds the R5 transport network (about 20 s for Durham; cached after
 | `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` | Area the OSM extract covers; clicks and searches outside it are refused politely |
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |
 | `PHOTON_URL` | `https://photon.komoot.io/api/` | Address search ([Photon](https://github.com/komoot/photon), OpenStreetMap data; fair use, self-host if traffic grows) |
-| `MAP_STYLE` | `carto-positron` | Plotly basemap style (`white-bg` works offline) |
+| `MAP_TILES` | Carto Positron | Leaflet tile URL template |
+| `WALK_SPEED_KMH` / `BIKE_SPEED_KMH` | `4.8` / `12` | Walking (3 mph) and cycling speeds |
+| `R5_SUBOPTIMAL_MINUTES` | `0` | Slack for R5's "nearly as good" bus paths; 0 is 2-4x faster |
 | `PORT` | `8050` | HTTP port |
 
 ## Data

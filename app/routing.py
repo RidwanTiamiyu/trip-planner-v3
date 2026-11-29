@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -43,6 +45,22 @@ def in_coverage(lat: float, lon: float) -> bool:
 USE_DEM_FOR_ROUTING = os.environ.get("USE_DEM_FOR_ROUTING", "0") == "1"
 
 METERS_TO_MILES = 0.000621371
+# 4.8 km/h = 3 mph, a common planning value (r5py's default 3.6 km/h made every bus trip's walk ~30% longer)
+WALK_SPEED_KMH = float(os.environ.get("WALK_SPEED_KMH", "4.8"))
+BIKE_SPEED_KMH = float(os.environ.get("BIKE_SPEED_KMH", "12"))
+# R5 also enumerates "nearly as good" bus paths (default 5 min of slack). We only show the best one, and turning
+# the slack off makes bus queries 2-4x faster in Durham tests with the same or better answers.
+SUBOPTIMAL_MINUTES = int(os.environ.get("R5_SUBOPTIMAL_MINUTES", "0"))
+
+_orig_task_init = r5py.r5.regional_task.RegionalTask.__init__
+
+
+def _task_init(self, *args, **kwargs):
+    _orig_task_init(self, *args, **kwargs)
+    self._regional_task.suboptimalMinutes = SUBOPTIMAL_MINUTES
+
+
+r5py.r5.regional_task.RegionalTask.__init__ = _task_init
 
 MODE = r5py.TransportMode
 UI_MODES = {
@@ -79,12 +97,26 @@ def _points(lat_lon_origin, lat_lon_dest):
     return o, d
 
 
+_CACHE: OrderedDict = OrderedDict()
+_CACHE_LOCK = threading.Lock()
+CACHE_SIZE = 256
+
+
 def itineraries(network, origin, destination, ui_mode: str, departure: datetime) -> gpd.GeoDataFrame:
-    """One DetailedItineraries call. Returns a GeoDataFrame with columns
-    option, segment, transport_mode, departure_time, distance, travel_time, wait_time, route_id, geometry."""
+    """One DetailedItineraries call (memoised). Returns a GeoDataFrame with columns
+    option, segment, transport_mode, departure_time, distance, travel_time, wait_time, route_id, geometry.
+
+    Results are cached by (stops, mode, departure): changing the bus preference, switching between
+    Compare all and a single mode, or re-planning the same trip doesn't ask R5 again.
+    Ride-hail shares the driving route."""
+    key = (tuple(origin), tuple(destination), "CAR" if ui_mode == "SHARED_RIDE" else ui_mode, departure)
+    with _CACHE_LOCK:
+        if key in _CACHE:
+            _CACHE.move_to_end(key)
+            return _CACHE[key]
     transport_modes, access_modes, egress_modes = UI_MODES[ui_mode]
     o, d = _points(origin, destination)
-    df = r5py.DetailedItineraries(
+    df = gpd.GeoDataFrame(r5py.DetailedItineraries(
         network,
         origins=o,
         destinations=d,
@@ -92,8 +124,14 @@ def itineraries(network, origin, destination, ui_mode: str, departure: datetime)
         transport_modes=transport_modes,
         access_modes=access_modes,
         egress_modes=egress_modes,
-    )
-    return gpd.GeoDataFrame(df)  # may be empty: callers turn that into a friendly message
+        speed_walking=WALK_SPEED_KMH,
+        speed_cycling=BIKE_SPEED_KMH,
+    ))  # may be empty: callers turn that into a friendly message
+    with _CACHE_LOCK:
+        _CACHE[key] = df
+        while len(_CACHE) > CACHE_SIZE:
+            _CACHE.popitem(last=False)
+    return df
 
 
 def summarize_transit_options(df: gpd.GeoDataFrame):

@@ -85,10 +85,10 @@ class Schedule:
         dist = np.hypot(dx, dy)
         return s.assign(dist_m=dist)[dist <= radius_m]
 
-    def next_departure(self, lat: float, lon: float, after: datetime, days_ahead: int = 7):
+    def next_departure(self, lat: float, lon: float, after: datetime, days_ahead: int = 7, radius_m: float = NEARBY_STOP_M):
         """First bus departure from any stop within walking distance of (lat, lon) at or after `after`.
         Returns (datetime, stop_name, route_name) or None."""
-        near = self.stops_near(lat, lon)
+        near = self.stops_near(lat, lon, radius_m)
         if near.empty:
             return None
         st = self.stop_times[self.stop_times["stop_id"].isin(near.index)]
