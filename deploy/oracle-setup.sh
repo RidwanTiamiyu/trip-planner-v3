@@ -6,8 +6,8 @@
 # Caddy then fetches a free Let's Encrypt certificate on first start.
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/tml-ncat/Multimodal-Trip-Planner.git}"
-BRANCH="${BRANCH:-v2}"
+REPO_URL="${REPO_URL:-https://github.com/RidwanTiamiyu/trip-planner-v3.git}"
+BRANCH="${BRANCH:-v3}"
 APP_DIR="$HOME/trip-planner"
 DOMAIN="${DOMAIN:-}"
 
@@ -33,12 +33,25 @@ sudo netfilter-persistent save >/dev/null 2>&1 || true
 echo "   (also add Ingress rules for TCP 80 and 443 in the VCN security list in the Oracle console)"
 
 echo "== 3/5 Code"
-if [ -d "$APP_DIR/.git" ]; then git -C "$APP_DIR" pull; else git clone -b "$BRANCH" "$REPO_URL" "$APP_DIR"; fi
+if [ -d "$APP_DIR/.git" ]; then
+  # also handles switching repo/branch (e.g. lab repo v2 -> personal repo v3); untracked files like .env are kept
+  git -C "$APP_DIR" remote set-url origin "$REPO_URL"
+  git -C "$APP_DIR" fetch origin "$BRANCH"
+  git -C "$APP_DIR" checkout -B "$BRANCH" "origin/$BRANCH"
+else
+  git clone -b "$BRANCH" "$REPO_URL" "$APP_DIR"
+fi
+[ -n "$DOMAIN" ] || DOMAIN="$(sed -n 's/^SITE_ADDRESS=//p' "$APP_DIR/.env" 2>/dev/null || true)"
 
 echo "== 4/5 Build + run"
 cd "$APP_DIR"
 if [ -n "$DOMAIN" ]; then echo "SITE_ADDRESS=$DOMAIN" > .env; fi
 sudo docker compose up -d --build --remove-orphans
+
+echo "== 4b Monthly bus-schedule refresh (3rd of each month, 09:17 UTC = early morning in Durham)"
+( crontab -l 2>/dev/null | grep -v trip-planner-gtfs || true
+  echo "17 9 3 * * bash $APP_DIR/deploy/refresh-gtfs.sh >> $HOME/refresh-gtfs.log 2>&1 # trip-planner-gtfs"
+) | crontab -
 
 echo "== 5/5 Keep-alive (Oracle reclaims Always Free VMs idle for 7 days; a routing request every 6h keeps it warm)"
 ( crontab -l 2>/dev/null | grep -v trip-planner-keepalive || true

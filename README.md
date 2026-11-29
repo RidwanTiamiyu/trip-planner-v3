@@ -1,16 +1,17 @@
 # Multimodal Trip Planner
 
-A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://github.com/conveyal/r5) that chains walking, cycling, driving, shared-ride and GoDurham transit legs into one trip, with travel time, distance, cost and slope warnings per leg. Built for research and public-sector evaluation of multimodal accessibility in Durham, NC; swap the data files to run it anywhere with OSM + GTFS coverage.
+A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://github.com/conveyal/r5) that compares bus, bike, walking, driving and ride-hail trips across Durham, NC, and can chain several stops with a different mode per segment. Search by address or click the map; results show travel time, cost, transfers, waiting, hills, and a link to open the same trip in Google Maps. Built for research and public-sector evaluation of multimodal accessibility in Durham, NC; swap the data files to run it anywhere with OSM + GTFS coverage.
 
 ![Transit](docs/images/3-transit.png)
 
 ## What's in the repo
 
 ```
-app/            Dash app (app.py UI + callbacks, routing.py R5 wrapper, slopes.py DEM slopes)
+app/            Dash app: app.py (UI + callbacks), planner.py (trip plans), routing.py (R5 wrapper),
+                schedule.py (GTFS lookups: route names, next bus), geocode.py (address search), slopes.py (DEM slopes)
 data/           durham.osm.pbf, gtfs.zip (GoDurham), dem.tif (USGS 1/3 arc-second, cropped)
 scripts/        clean_gtfs.py, crop_osm.py, update_data.sh (refresh GTFS/OSM)
-deploy/         oracle-setup.sh (one-shot server setup)
+deploy/         oracle-setup.sh (one-shot server setup), refresh-gtfs.sh (monthly cron), fetch-dem.sh (extra DEM tiles)
 Dockerfile, docker-compose.yml
 ```
 
@@ -38,14 +39,18 @@ First start builds the R5 transport network (about 20 s for Durham; cached after
 | `GTFS_FILE` | `gtfs.zip` | GTFS feed (cleaned, see below) |
 | `DEM_FILE` | `dem.tif` | Elevation GeoTIFF; optional, slope warnings are skipped if missing |
 | `USE_DEM_FOR_ROUTING` | `0` | `1` makes R5 itself use elevation for walk/bike travel times (Tobler) |
-| `TRANSIT_FARE_PER_RIDE` | `1.00` | Fare used in the cost summary |
+| `TRANSIT_FARE_PER_RIDE` | `0` | Bus fare per ride (GoDurham is fare-free; change if that ends) |
+| `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` | Area the OSM extract covers; clicks and searches outside it are refused politely |
+| `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |
+| `PHOTON_URL` | `https://photon.komoot.io/api/` | Address search ([Photon](https://github.com/komoot/photon), OpenStreetMap data; fair use, self-host if traffic grows) |
+| `MAP_STYLE` | `carto-positron` | Plotly basemap style (`white-bg` works offline) |
 | `PORT` | `8050` | HTTP port |
 
 ## Data
 
-* **GTFS**: GoDurham publishes its feed at the link on their [developer resources page](https://godurhamtransit.org/developer-resources). Feeds are only valid for a few months, so transit routing silently returns nothing once the feed expires. `scripts/clean_gtfs.py` strips empty tables (R5 rejects them) and prints the validity window.
+* **GTFS**: GoDurham publishes its feed at the link on their [developer resources page](https://godurhamtransit.org/developer-resources). Feeds are only valid for a few months. On the server, `deploy/refresh-gtfs.sh` runs monthly (cron): it downloads the feed, cleans it with `scripts/clean_gtfs.py` (R5 rejects empty tables), checks it covers the coming week, saves it as `data/gtfs_latest.zip` (preferred over the committed `gtfs.zip`) and restarts the app. If a date falls outside the feed, the app says so instead of failing.
 * **OSM**: `scripts/crop_osm.py` cuts the [Geofabrik North Carolina extract](https://download.geofabrik.de/north-america/us/north-carolina.html) down to a Durham bounding box (`-79.10, 35.80, -78.70, 36.20`).
-* **DEM**: USGS 3DEP 1/3 arc-second tile `n36w079`, cropped to the same box. It covers latitude 35 to 36 only, so routes north of 36.0 N report partial or no slope data. Add tile `n37w079` and merge if full coverage is needed.
+* **DEM**: USGS 3DEP 1/3 arc-second tile `n36w079`, cropped to the same box (committed as `data/dem.tif`). It stops at 36.0 N and 79.0 W; run `bash deploy/fetch-dem.sh` on the server once to add `n37w079`, `n36w080` and `n37w080` as `data/dem_<tile>.tif`. Every `data/dem*.tif` is used automatically.
 
 Refresh everything with `bash scripts/update_data.sh` (`REFRESH_OSM=1` to also re-download OSM).
 
@@ -56,14 +61,14 @@ R5 keeps the whole network in JVM memory, so the app needs an always-on box with
 1. Create an Always Free account, then a **VM.Standard.A1.Flex** instance (Ubuntu 24.04, 2 OCPU, 12 GB).
 2. In the instance's VCN security list, add an ingress rule for TCP port 80.
 3. (Optional, recommended) Get a free name at https://www.duckdns.org and point it at the server's public IP. Some ISP filters block bare-IP `http` sites.
-4. SSH in and run `DOMAIN=<name>.duckdns.org bash deploy/oracle-setup.sh` (leave `DOMAIN` off for plain http). It installs Docker, opens ports 80/443, clones this repo, starts the app behind Caddy (automatic HTTPS) and adds a 6-hourly keep-alive request.
+4. SSH in and run `DOMAIN=<name>.duckdns.org bash deploy/oracle-setup.sh` (leave `DOMAIN` off for plain http). It installs Docker, opens ports 80/443, clones this repo (`REPO_URL`/`BRANCH` to change which), starts the app behind Caddy (automatic HTTPS), and adds a 6-hourly keep-alive plus the monthly GTFS refresh.
 5. Open `https://<name>.duckdns.org` (or `http://<public ip>`).
 
-Update later with `cd ~/trip-planner && git pull && sudo docker compose up -d --build`.
+Update later by re-running the setup script (it pulls, rebuilds and keeps your domain).
 
 ## How a trip is computed
 
-For each leg, `routing.itineraries` runs one `r5py.DetailedItineraries` query. Transit legs return several options; `summarize_transit_options` totals each option (time, wait, transfers, walking distance) and `best_option` picks one by the chosen criterion, preferring options that actually ride transit. Shared ride = car route + simulated wait and detour + a fare formula. Walk and bike legs are sampled every 30 m along the DEM for mean and max slope.
+For each leg, `routing.itineraries` runs one `r5py.DetailedItineraries` query (`planner.py` turns the results into plain dicts for the UI). Transit legs return several options; `summarize_transit_options` totals each option (time, wait, transfers, walking distance) and `best_option` picks one by the chosen criterion, preferring options that actually ride transit. If no bus runs, the walk/bike fallback is shown and `schedule.Schedule.next_departure` finds the next bus within ~800 m of the start, with a one-click "plan for that time". Ride-hail = car route + simulated pickup wait and detour + an Uber-style fare formula (an estimate). "Compare all" runs every mode (ride-hail reuses the drive route) in about 2 s. Walk and bike legs are sampled every 30 m along the DEM for mean and max slope.
 
 ## Acknowledgments
 

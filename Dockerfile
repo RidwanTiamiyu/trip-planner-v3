@@ -20,7 +20,8 @@ COPY app ./app
 COPY scripts ./scripts
 COPY data ./data
 
-ENV DATA_DIR=/app/data PORT=8050 \
+# TZ: Durham local time for logs; the app itself uses zoneinfo (routing.local_now), so this is belt and braces
+ENV DATA_DIR=/app/data PORT=8050 TZ=America/New_York \
     JAVA_TOOL_OPTIONS="-Xms2g -XX:+AlwaysPreTouch"
 EXPOSE 8050
 HEALTHCHECK --interval=60s --timeout=10s --start-period=240s CMD curl -fs http://localhost:8050/ || exit 1

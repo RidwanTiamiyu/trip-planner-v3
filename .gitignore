@@ -8,3 +8,5 @@ data/*.tif
 data/*.tiff
 # raw downloads before crop/clean
 data/raw/
+data/gtfs_latest.zip
+data/dem_n*.tif

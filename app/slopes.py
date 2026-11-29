@@ -5,7 +5,7 @@ import numpy as np
 import rasterio
 from shapely.geometry import LineString
 
-from routing import DEM_PATH
+from routing import DEM_PATHS
 
 WALK_SLOPE_THRESHOLD = 0.07
 
@@ -32,14 +32,8 @@ def route_slopes(line: LineString) -> np.ndarray:
     if len(coords) < 2:
         return np.array([])
     coords = resample(coords)
-    with rasterio.open(DEM_PATH) as dem:
-        elev = np.array([v[0] for v in dem.sample(coords[:, :2])], dtype=float)
-        nodata = dem.nodata
-    # points outside the DEM tile (or on nodata) can't give a slope
-    bad = ~np.isfinite(elev)
-    if nodata is not None:
-        bad |= np.isclose(elev, nodata)
-    bad |= elev < -1000  # USGS tiles use -999999 outside coverage
+    elev = sample_elevation(coords)
+    bad = np.isnan(elev)
     lon, lat = coords[:, 0], coords[:, 1]
     dlat = np.diff(lat) * 111_320
     dlon = np.diff(lon) * 111_320 * np.cos(np.radians(lat[:-1]))
@@ -51,6 +45,33 @@ def route_slopes(line: LineString) -> np.ndarray:
     return slope[~np.isnan(slope)]
 
 
+def _valid(elev: np.ndarray, nodata) -> np.ndarray:
+    ok = np.isfinite(elev) & (elev > -1000)  # USGS tiles use -999999 outside coverage
+    if nodata is not None:
+        ok &= ~np.isclose(elev, nodata)
+    return ok
+
+
+def sample_elevation(coords: np.ndarray) -> np.ndarray:
+    """Elevation at each lon/lat; tries every DEM tile in turn, NaN where none covers the point."""
+    elev = np.full(len(coords), np.nan)
+    for path in DEM_PATHS:
+        todo = np.isnan(elev)
+        if not todo.any():
+            break
+        with rasterio.open(path) as dem:
+            b = dem.bounds
+            pts = coords[todo]
+            inside = (pts[:, 0] >= b.left) & (pts[:, 0] <= b.right) & (pts[:, 1] >= b.bottom) & (pts[:, 1] <= b.top)
+            if not inside.any():
+                continue
+            vals = np.array([v[0] for v in dem.sample(pts[inside])], dtype=float)
+            vals[~_valid(vals, dem.nodata)] = np.nan
+            idx = np.flatnonzero(todo)[inside]
+            elev[idx] = vals
+    return elev
+
+
 def summarize(slopes: np.ndarray):
     if slopes.size == 0:
         return 0.0, 0.0
@@ -59,11 +80,10 @@ def summarize(slopes: np.ndarray):
 
 def coverage(line: LineString) -> float:
     """Share of route vertices that fall inside the DEM's coverage (0..1)."""
-    coords = np.asarray(line.coords)
-    with rasterio.open(DEM_PATH) as dem:
-        b = dem.bounds
-    inside = (coords[:, 0] >= b.left) & (coords[:, 0] <= b.right) & (coords[:, 1] >= b.bottom) & (coords[:, 1] <= b.top)
-    return float(inside.mean()) if len(coords) else 0.0
+    coords = np.asarray(line.coords)[:, :2]
+    if not len(coords):
+        return 0.0
+    return float(np.isfinite(sample_elevation(coords)).mean())
 
 
 def warning(max_slope: float, threshold: float = WALK_SLOPE_THRESHOLD) -> str:

@@ -5,6 +5,7 @@ import logging
 import os
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import geopandas as gpd
 import numpy as np
@@ -17,8 +18,27 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data"))
 OSM_PATH = DATA_DIR / os.environ.get("OSM_FILE", "durham.osm.pbf")
-GTFS_PATH = DATA_DIR / os.environ.get("GTFS_FILE", "gtfs.zip")
+# deploy/refresh-gtfs.sh drops a newer feed in gtfs_latest.zip (untracked); prefer it over the committed one
+_gtfs_default = "gtfs_latest.zip" if (DATA_DIR / "gtfs_latest.zip").exists() else "gtfs.zip"
+GTFS_PATH = DATA_DIR / os.environ.get("GTFS_FILE", _gtfs_default)
 DEM_PATH = DATA_DIR / os.environ.get("DEM_FILE", "dem.tif")
+# extra elevation tiles (e.g. dem_north.tif from deploy/fetch-dem.sh) are picked up automatically
+DEM_PATHS = sorted(p for p in DATA_DIR.glob("dem*.tif"))
+
+# area the OSM extract covers (scripts/crop_osm.py): min_lon, min_lat, max_lon, max_lat
+BBOX = tuple(float(v) for v in os.environ.get("COVERAGE_BBOX", "-79.10,35.80,-78.70,36.20").split(","))
+LOCAL_TZ = ZoneInfo(os.environ.get("LOCAL_TZ", "America/New_York"))
+
+
+def local_now() -> datetime:
+    """Wall-clock time in Durham, as a naive datetime (what R5 and the GTFS feed expect).
+    The server itself runs on UTC, so plain datetime.now() would be 5 hours off."""
+    return datetime.now(LOCAL_TZ).replace(tzinfo=None, second=0, microsecond=0)
+
+
+def in_coverage(lat: float, lon: float) -> bool:
+    min_lon, min_lat, max_lon, max_lat = BBOX
+    return min_lat <= lat <= max_lat and min_lon <= lon <= max_lon
 # If true and the DEM exists, R5 itself uses elevation for walk/bike costs.
 USE_DEM_FOR_ROUTING = os.environ.get("USE_DEM_FOR_ROUTING", "0") == "1"
 
@@ -38,7 +58,7 @@ TRANSIT_SEGMENT_MODES = {MODE.BUS, MODE.RAIL, MODE.TRAM, MODE.SUBWAY, MODE.FERRY
 
 
 def dem_available() -> bool:
-    return DEM_PATH.exists()
+    return bool(DEM_PATHS)
 
 
 def load_network() -> r5py.TransportNetwork:
@@ -46,7 +66,7 @@ def load_network() -> r5py.TransportNetwork:
         if not p.exists():
             raise FileNotFoundError(f"Missing data file: {p}")
     kwargs = {}
-    if USE_DEM_FOR_ROUTING and dem_available():
+    if USE_DEM_FOR_ROUTING and DEM_PATH.exists():
         kwargs["elevation_model"] = DEM_PATH
         log.info("R5 will use DEM for walk/bike costs: %s", DEM_PATH)
     log.info("Building transport network from %s + %s", OSM_PATH, GTFS_PATH)
@@ -73,10 +93,7 @@ def itineraries(network, origin, destination, ui_mode: str, departure: datetime)
         access_modes=access_modes,
         egress_modes=egress_modes,
     )
-    if df.empty:
-        raise ValueError(f"No {ui_mode.replace('_', ' + ').title()} route found. "
-                         "For transit, check that the departure date is inside the GTFS feed's validity window.")
-    return gpd.GeoDataFrame(df)
+    return gpd.GeoDataFrame(df)  # may be empty: callers turn that into a friendly message
 
 
 def summarize_transit_options(df: gpd.GeoDataFrame):
