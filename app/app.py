@@ -201,7 +201,8 @@ def serve_layout():
                     dcc.Input(id="share-url", type="text", readOnly=True, className="share-input"),
                     dcc.Clipboard(target_id="share-url", title="Copy link", className="copy-btn"),
                 ]),
-                dcc.Loading(type="circle", children=[dcc.Store(id="result"), html.Div(id="results", className="results-body", children=html.P(
+                dcc.Loading(type="circle", delay_show=700, overlay_style={"visibility": "visible", "opacity": 0.55},
+                            children=[dcc.Store(id="result"), html.Div(id="results", className="results-body", children=html.P(
                     "Pick a start and a destination, then press Plan trip.", className="hint"))]),
             ]),
           ]),
@@ -484,7 +485,7 @@ def compare_table(plans, selected):
     rows = []
     for k, p in enumerate(plans):
         if p["status"] == "pending":
-            time_txt, cost_txt, note = "…", "", "Calculating"
+            time_txt, cost_txt, note = "…", "", "Calculating…"
         elif p["status"] == "error":
             time_txt, cost_txt, note = "n/a", "", "No route"
         elif p["status"] == "no_transit":

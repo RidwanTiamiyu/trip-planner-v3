@@ -73,8 +73,7 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ari
 .legend:empty { display: none; }
 .swatch { display: inline-block; width: 18px; height: 4px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
 .pin-label { font-weight: 600; font-size: 12px; padding: 1px 6px; }
-.compare .row.pending .row-time, .compare .row.pending .row-note { color: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: .35; } }
+.compare .row.pending .row-time, .compare .row.pending .row-note { color: var(--accent); }
 .footer { color: var(--muted); font-size: 12px; padding: 10px 4px 20px; line-height: 1.5; }
 .footer a { color: var(--muted); }
 
