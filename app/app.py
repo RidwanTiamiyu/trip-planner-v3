@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import threading
+import urllib.parse
 from collections import OrderedDict
 from datetime import date, datetime, timedelta
 
@@ -152,6 +153,9 @@ def serve_layout():
         dcc.Store(id="n-stops", data=2),
         dcc.Store(id="suggest"),
         dcc.Store(id="recalc", data=0),
+        dcc.Location(id="url", refresh=False),
+        dcc.Store(id="prefer-row"),
+        dcc.Store(id="share-query"),
         dcc.Store(id="tw-done"),
         dcc.Store(id="tb-done"),
         dcc.Store(id="render-key"),
@@ -191,6 +195,11 @@ def serve_layout():
                     html.Button(lbl, id=f"mode-{m}", n_clicks=0, className="mode-btn active" if m == "COMPARE" else "mode-btn")
                     for m, lbl in MODES]),
                 html.Div(id="calc-msg", className="msg"),
+                html.Div(id="share-row", className="share-row", style={"display": "none"}, children=[
+                    html.Span("Share this trip", className="lbl small"),
+                    dcc.Input(id="share-url", type="text", readOnly=True, className="share-input"),
+                    dcc.Clipboard(target_id="share-url", title="Copy link", className="copy-btn"),
+                ]),
                 dcc.Loading(type="circle", children=[dcc.Store(id="result"), html.Div(id="results", className="results-body", children=html.P(
                     "Pick a start and a destination, then press Plan trip.", className="hint"))]),
             ]),
@@ -278,7 +287,8 @@ def stops_cb(click, *args):
         i = empty[0]
         v = to_value(lat, lon)
         opts, vals = list(keep_opts), [no_update] * k
-        opts[i] = [{"label": f"Pin at {lat:.5f}, {lon:.5f}", "value": v}]
+        label = geocode.reverse(lat, lon) or f"Pin at {lat:.5f}, {lon:.5f}"
+        opts[i] = [{"label": label, "value": v}]
         vals[i] = v
         return out(opts, vals, n, "")
     raise PreventUpdate
@@ -308,7 +318,8 @@ MODE_IDS = [f"mode-{m}" for m, _ in MODES]
     + [Input(b, "n_clicks") for b in MODE_IDS],
     [State(s, "value") for s in STOP_IDS] + [State("n-stops", "data")] + [State(f"leg-mode-{i}", "value") for i in range(MAX_STOPS - 1)]
     + [State("trip-mode", "value"), State("dep-radio", "value"), State("dep-date", "date"), State("dep-hour", "value"),
-       State("dep-minute", "value"), State("selected-mode", "data"), State("result", "data")],
+       State("dep-minute", "value"), State("selected-mode", "data"), State("result", "data"),
+       State("selected-plan", "data"), State("prefer-row", "data")],
     prevent_initial_call=True,
 )
 def plan_cb(_calc, criteria, _recalc, _reset, *args):
@@ -316,8 +327,9 @@ def plan_cb(_calc, criteria, _recalc, _reset, *args):
     values = rest[:MAX_STOPS]
     n = rest[MAX_STOPS] or 2
     leg_modes = list(rest[MAX_STOPS + 1: MAX_STOPS + 1 + MAX_STOPS - 1])
-    trip_mode, dep_radio, dep_date, dep_hour, dep_minute, selected, prev = rest[2 * MAX_STOPS:]
+    trip_mode, dep_radio, dep_date, dep_hour, dep_minute, selected, prev, prev_sel, prefer_row = rest[2 * MAX_STOPS:]
     trig = ctx.triggered_id
+    trigs = {t["prop_id"].split(".")[0] for t in ctx.triggered}
 
     def classes(sel):
         return ["mode-btn active" if b == f"mode-{sel}" else "mode-btn" for b in MODE_IDS]
@@ -358,9 +370,15 @@ def plan_cb(_calc, criteria, _recalc, _reset, *args):
         plans = [planner.plan(network, sched, stops, [selected] * n_legs, departure, criteria)]
         kind = "single"
 
-    # default selection: fastest plan that actually works as asked
+    # default selection: fastest plan that actually works as asked...
     ok = [k for k, p in enumerate(plans) if p["status"] == "ok"]
     best = min(ok, key=lambda k: plans[k]["seconds"]) if ok else 0
+    same_trip = bool(prev and prev.get("plans") and prev["plans"][0].get("stops") == [list(s) for s in stops])
+    if kind == "compare" and "criteria" in trigs and same_trip and prev.get("kind") == "compare" \
+            and prev_sel is not None and prev_sel < len(plans):
+        best = prev_sel  # ...but changing the bus preference keeps you on the row you were looking at
+    if kind == "compare" and "recalc" in trigs and prefer_row:  # opened from a share link
+        best = next((k for k, p in enumerate(plans) if p["modes"][0] == prefer_row), best)
     result = {"kind": kind, "plans": plans, "departure": departure.isoformat(), "criteria": criteria,
               "id": f"{datetime.now().timestamp()}"}
     return [result, best, selected, ""] + classes(selected)
@@ -558,6 +576,100 @@ def map_cb(*args):
     elif trig is None:
         viewport = {"bounds": COVER, "transition": "fitBounds"}
     return lines, pins, legend, viewport, key
+
+
+# ---------------------------------------------------------------- share links
+@app.callback(Output("share-query", "data"),
+              Input("result", "data"), Input("selected-plan", "data"),
+              [State(s, "value") for s in STOP_IDS] + [State(s, "options") for s in STOP_IDS]
+              + [State("trip-mode", "value")] + [State(f"leg-mode-{i}", "value") for i in range(MAX_STOPS - 1)]
+              + [State("dep-radio", "value"), State("criteria", "value"), State("selected-mode", "data")])
+def share_cb(result, selected, *args):
+    """Query string that reopens this exact trip: stops (with names), modes, time, preference and the row shown."""
+    if not result or not result.get("plans"):
+        return None
+    values, options = args[:MAX_STOPS], args[MAX_STOPS:2 * MAX_STOPS]
+    trip_mode = args[2 * MAX_STOPS]
+    leg_modes = args[2 * MAX_STOPS + 1: 2 * MAX_STOPS + MAX_STOPS]
+    dep_radio, criteria, mode = args[-3:]
+    labels = {}
+    for v, opts in zip(values, options):
+        for o in opts or []:
+            if o.get("value") == v and v:
+                labels[v] = o["label"]
+    q = []
+    stops = result["plans"][0]["stops"]
+    for lat, lon in stops:
+        v = to_value(lat, lon)
+        q.append(("s", f"{lat:.6f},{lon:.6f},{labels.get(v, '')}"))
+    if trip_mode == "different":
+        q.append(("legs", ",".join(m or "TRANSIT_WALK" for m in leg_modes[:len(stops) - 1])))
+    else:
+        q.append(("m", mode or "COMPARE"))
+    if dep_radio == "future":
+        q.append(("t", result["departure"][:16]))
+    if criteria and criteria != "total_time":
+        q.append(("c", criteria))
+    plans = result["plans"]
+    if result["kind"] == "compare" and selected is not None and selected < len(plans):
+        q.append(("r", plans[selected]["modes"][0]))
+    return "?" + urllib.parse.urlencode(q)
+
+
+app.clientside_callback(
+    """function(q) {
+        if (!q) { return ["", {"display": "none"}]; }
+        return [window.location.origin + window.location.pathname + q, {}];
+    }""",
+    Output("share-url", "value"), Output("share-row", "style"), Input("share-query", "data"))
+
+
+@app.callback(
+    [Output(s, "value", allow_duplicate=True) for s in STOP_IDS] + [Output(s, "options", allow_duplicate=True) for s in STOP_IDS]
+    + [Output(f"slot-{i}", "style", allow_duplicate=True) for i in range(2, MAX_STOPS)] + [Output("n-stops", "data", allow_duplicate=True)]
+    + [Output("trip-mode", "value")] + [Output(f"leg-mode-{i}", "value") for i in range(MAX_STOPS - 1)]
+    + [Output("dep-radio", "value", allow_duplicate=True), Output("dep-date", "date", allow_duplicate=True),
+       Output("dep-hour", "value", allow_duplicate=True), Output("dep-minute", "value", allow_duplicate=True),
+       Output("criteria", "value"), Output("selected-mode", "data", allow_duplicate=True),
+       Output("recalc", "data", allow_duplicate=True), Output("prefer-row", "data")],
+    Input("url", "search"), State("recalc", "data"), prevent_initial_call="initial_duplicate")
+def open_share_link(search, recalc):
+    """Opening a shared link: fill in the stops and settings, then plan the trip."""
+    q = urllib.parse.parse_qs((search or "").lstrip("?"))
+    stops = []
+    for raw in q.get("s", [])[:MAX_STOPS]:
+        parts = raw.split(",", 2)
+        try:
+            lat, lon = float(parts[0]), float(parts[1])
+        except (ValueError, IndexError):
+            continue
+        if routing.in_coverage(lat, lon):
+            stops.append((lat, lon, (parts[2] if len(parts) > 2 else "").strip() or f"{lat:.5f}, {lon:.5f}"))
+    if len(stops) < 2:
+        raise PreventUpdate
+    n = len(stops)
+    values = [to_value(la, lo) for la, lo, _ in stops] + [None] * (MAX_STOPS - n)
+    options = [[{"label": lbl, "value": to_value(la, lo)}] for la, lo, lbl in stops] + [[] for _ in range(MAX_STOPS - n)]
+    styles = [{} if i < n else {"display": "none"} for i in range(2, MAX_STOPS)]
+    valid = {m for m, _ in MODES}
+    legs = [m for m in (q.get("legs", [""])[0].split(",")) if m in valid and m != "COMPARE"]
+    trip_mode = "different" if legs else "same"
+    leg_vals = (legs + ["TRANSIT_WALK"] * MAX_STOPS)[:MAX_STOPS - 1]
+    mode = q.get("m", ["COMPARE"])[0]
+    mode = mode if mode in valid else "COMPARE"
+    criteria = q.get("c", ["total_time"])[0]
+    criteria = criteria if criteria in {c["value"] for c in CRITERIA} else "total_time"
+    dep = [no_update] * 4
+    t = q.get("t", [None])[0]
+    if t:
+        try:
+            when = datetime.fromisoformat(t)
+            dep = ["future", when.date().isoformat(), when.hour, when.minute - when.minute % 5]
+        except ValueError:
+            pass
+    row = q.get("r", [None])[0]
+    return (values + options + styles + [n, trip_mode] + leg_vals + dep
+            + [criteria, mode, (recalc or 0) + 1, row if row in valid else None])
 
 
 @app.callback(Output("dep-radio", "value"), Output("dep-date", "date"), Output("dep-hour", "value"),

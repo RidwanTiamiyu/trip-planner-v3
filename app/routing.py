@@ -5,7 +5,7 @@ import logging
 import os
 import threading
 from collections import OrderedDict
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -19,7 +19,9 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------- config
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data"))
-OSM_PATH = DATA_DIR / os.environ.get("OSM_FILE", "durham.osm.pbf")
+# deploy/refresh-osm.sh drops a newer road extract in durham_latest.osm.pbf (untracked); prefer it
+_osm_default = "durham_latest.osm.pbf" if (DATA_DIR / "durham_latest.osm.pbf").exists() else "durham.osm.pbf"
+OSM_PATH = DATA_DIR / os.environ.get("OSM_FILE", _osm_default)
 # deploy/refresh-gtfs.sh drops a newer feed in gtfs_latest.zip (untracked); prefer it over the committed one
 _gtfs_default = "gtfs_latest.zip" if (DATA_DIR / "gtfs_latest.zip").exists() else "gtfs.zip"
 GTFS_PATH = DATA_DIR / os.environ.get("GTFS_FILE", _gtfs_default)
@@ -47,7 +49,7 @@ USE_DEM_FOR_ROUTING = os.environ.get("USE_DEM_FOR_ROUTING", "0") == "1"
 METERS_TO_MILES = 0.000621371
 # 4.8 km/h = 3 mph, a common planning value (r5py's default 3.6 km/h made every bus trip's walk ~30% longer)
 WALK_SPEED_KMH = float(os.environ.get("WALK_SPEED_KMH", "4.8"))
-BIKE_SPEED_KMH = float(os.environ.get("BIKE_SPEED_KMH", "12"))
+BIKE_SPEED_KMH = float(os.environ.get("BIKE_SPEED_KMH", "16"))  # ~10 mph, a typical commuting pace
 # R5 also enumerates "nearly as good" bus paths (default 5 min of slack). We only show the best one, and turning
 # the slack off makes bus queries 2-4x faster in Durham tests with the same or better answers.
 SUBOPTIMAL_MINUTES = int(os.environ.get("R5_SUBOPTIMAL_MINUTES", "0"))
@@ -65,6 +67,22 @@ def _task_init(self, *args, **kwargs):
 
 
 r5py.r5.regional_task.RegionalTask.__init__ = _task_init
+
+# r5py's TripPlanner searches for bus stops up to a fixed 1 hour of walking/biking from each end and ignores
+# max_time_walking. Let a call narrow that per thread (used by the "least walking" search).
+from r5py.r5 import trip_planner as _tp  # noqa: E402
+
+_orig_tp_init = _tp.TripPlanner.__init__
+
+
+def _tp_init(self, *args, **kwargs):
+    _orig_tp_init(self, *args, **kwargs)
+    limit = getattr(_LOCAL, "max_access", None)
+    if limit is not None:
+        self.MAX_ACCESS_TIME = self.MAX_EGRESS_TIME = limit
+
+
+_tp.TripPlanner.__init__ = _tp_init
 
 MODE = r5py.TransportMode
 UI_MODES = {
@@ -106,14 +124,15 @@ _CACHE_LOCK = threading.Lock()
 CACHE_SIZE = 256
 
 
-def itineraries(network, origin, destination, ui_mode: str, departure: datetime, wide: bool = False) -> gpd.GeoDataFrame:
+def itineraries(network, origin, destination, ui_mode: str, departure: datetime, wide: bool = False,
+                max_access_min: int | None = None) -> gpd.GeoDataFrame:
     """One DetailedItineraries call (memoised). Returns a GeoDataFrame with columns
     option, segment, transport_mode, departure_time, distance, travel_time, wait_time, route_id, geometry.
 
     Results are cached by (stops, mode, departure): changing the bus preference, switching between
     Compare all and a single mode, or re-planning the same trip doesn't ask R5 again.
     Ride-hail shares the driving route."""
-    key = (tuple(origin), tuple(destination), "CAR" if ui_mode == "SHARED_RIDE" else ui_mode, departure, wide)
+    key = (tuple(origin), tuple(destination), "CAR" if ui_mode == "SHARED_RIDE" else ui_mode, departure, wide, max_access_min)
     with _CACHE_LOCK:
         if key in _CACHE:
             _CACHE.move_to_end(key)
@@ -121,6 +140,8 @@ def itineraries(network, origin, destination, ui_mode: str, departure: datetime,
     transport_modes, access_modes, egress_modes = UI_MODES[ui_mode]
     o, d = _points(origin, destination)
     _LOCAL.suboptimal = WIDE_SUBOPTIMAL_MINUTES if wide else SUBOPTIMAL_MINUTES
+    # cap the walk/bike to and from the bus, to find routes with less walking/biking
+    _LOCAL.max_access = timedelta(minutes=max_access_min) if max_access_min else None
     df = gpd.GeoDataFrame(r5py.DetailedItineraries(
         network,
         origins=o,

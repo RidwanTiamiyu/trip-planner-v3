@@ -1,6 +1,6 @@
 # Multimodal Trip Planner
 
-A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://github.com/conveyal/r5) that compares bus, bike, walking, driving and ride-hail trips across Durham, NC, and can chain several stops with a different mode per segment. Search by address or click the map; results show travel time, cost, transfers, waiting, hills, and a link to open the same trip in Google Maps. Built for research and public-sector evaluation of multimodal accessibility in Durham, NC; swap the data files to run it anywhere with OSM + GTFS coverage.
+A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://github.com/conveyal/r5) that compares bus, bike, walking, driving and ride-hail trips across Durham, NC, and can chain several stops with a different mode per segment. Search by address or click the map (pins show the nearest address); results show travel time, cost (bus fare, gas estimate, ride-hail estimate), transfers, waiting, hills, a hint when walking or biking beats the bus, a link to open the trip in Google Maps, and a share link that reopens the exact trip. Built for research and public-sector evaluation of multimodal accessibility in Durham, NC; swap the data files to run it anywhere with OSM + GTFS coverage.
 
 ![Transit](docs/images/3-transit.png)
 
@@ -11,7 +11,8 @@ app/            Dash app: app.py (UI + callbacks), planner.py (trip plans), rout
                 schedule.py (GTFS lookups: route names, next bus), geocode.py (address search), slopes.py (DEM slopes)
 data/           durham.osm.pbf, gtfs.zip (GoDurham), dem.tif (USGS 1/3 arc-second, cropped)
 scripts/        clean_gtfs.py, crop_osm.py, update_data.sh (refresh GTFS/OSM)
-deploy/         oracle-setup.sh (one-shot server setup), refresh-gtfs.sh (monthly cron), fetch-dem.sh (extra DEM tiles)
+deploy/         oracle-setup.sh (one-shot server setup), refresh-gtfs.sh (monthly cron), refresh-osm.sh (yearly cron),
+                fetch-dem.sh (extra DEM tiles)
 Dockerfile, docker-compose.yml
 ```
 
@@ -44,7 +45,8 @@ First start builds the R5 transport network (about 20 s for Durham; cached after
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |
 | `PHOTON_URL` | `https://photon.komoot.io/api/` | Address search ([Photon](https://github.com/komoot/photon), OpenStreetMap data; fair use, self-host if traffic grows) |
 | `MAP_TILES` | OpenStreetMap standard tiles | Leaflet tile URL template (no key; see the OSM tile policy) |
-| `WALK_SPEED_KMH` / `BIKE_SPEED_KMH` | `4.8` / `12` | Walking (3 mph) and cycling speeds |
+| `WALK_SPEED_KMH` / `BIKE_SPEED_KMH` | `4.8` / `16` | Walking (3 mph) and cycling (10 mph) speeds |
+| `GAS_PRICE_PER_GALLON` / `CAR_MPG` | `3.50` / `25` | Drive cost estimate (gas only) |
 | `R5_SUBOPTIMAL_MINUTES` | `0` | Slack for R5's "nearly as good" bus paths; 0 is 2-4x faster and gave equal or better "fastest" answers in tests |
 | `R5_WIDE_SUBOPTIMAL_MINUTES` | `5` | Extra wider search merged in for the "least waiting" and "least walking" preferences |
 | `PORT` | `8050` | HTTP port |

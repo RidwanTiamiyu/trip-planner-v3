@@ -54,6 +54,25 @@ def _fetch(query: str, bbox: tuple, focus: tuple) -> str:
         return r.read().decode("utf-8")
 
 
+@lru_cache(maxsize=4096)
+def _fetch_reverse(lat: float, lon: float) -> str:
+    url = PHOTON_URL.rstrip("/").rsplit("/", 1)[0] + "/reverse"
+    params = {"lat": lat, "lon": lon, "limit": 1, "lang": "en"}
+    req = urllib.request.Request(f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=4) as r:
+        return r.read().decode("utf-8")
+
+
+def reverse(lat: float, lon: float) -> str | None:
+    """Nearest address/place for a dropped pin, e.g. '515 West Pettigrew Street, Durham'. None if unavailable."""
+    try:
+        feats = json.loads(_fetch_reverse(round(lat, 5), round(lon, 5))).get("features", [])
+        return label_for(feats[0].get("properties", {})) if feats else None
+    except Exception as e:
+        log.warning("Reverse geocode failed for %s,%s: %s", lat, lon, e)
+        return None
+
+
 def search(query: str, bbox: tuple, focus: tuple) -> list[dict]:
     query = (query or "").strip()
     if len(query) < 3:

@@ -10,3 +10,4 @@ data/*.tiff
 data/raw/
 data/gtfs_latest.zip
 data/dem_n*.tif
+data/durham_latest.osm.pbf

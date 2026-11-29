@@ -53,6 +53,11 @@ echo "== 4b Monthly bus-schedule refresh (3rd of each month, 09:17 UTC = early m
   echo "17 9 3 * * bash $APP_DIR/deploy/refresh-gtfs.sh >> $HOME/refresh-gtfs.log 2>&1 # trip-planner-gtfs"
 ) | crontab -
 
+echo "== 4c Yearly road-data refresh (Jan 15, 09:23 UTC)"
+( crontab -l 2>/dev/null | grep -v trip-planner-osm || true
+  echo "23 9 15 1 * bash $APP_DIR/deploy/refresh-osm.sh >> $HOME/refresh-osm.log 2>&1 # trip-planner-osm"
+) | crontab -
+
 echo "== 5/5 Keep-alive (Oracle reclaims Always Free VMs idle for 7 days; a routing request every 6h keeps it warm)"
 ( crontab -l 2>/dev/null | grep -v trip-planner-keepalive || true
   echo "0 */6 * * * docker compose -f $APP_DIR/docker-compose.yml exec -T trip-planner curl -fs http://localhost:8050/ >/dev/null 2>&1 # trip-planner-keepalive"

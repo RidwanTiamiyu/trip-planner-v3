@@ -18,6 +18,10 @@ log = logging.getLogger(__name__)
 
 # GoDurham has been fare-free since 2020 (currently through June 2027). Set TRANSIT_FARE_PER_RIDE if that changes.
 TRANSIT_FARE_PER_RIDE = float(os.environ.get("TRANSIT_FARE_PER_RIDE", "0"))
+# Driving: gas only (parking, wear and insurance not included). NC regular was ~$3.08/gal in mid-Nov 2026 during a
+# gas-tax holiday that ended Nov 30 (+41c), so default $3.50; ~25 mpg is a typical car on the road.
+GAS_PRICE = float(os.environ.get("GAS_PRICE_PER_GALLON", "3.50"))
+CAR_MPG = float(os.environ.get("CAR_MPG", "25"))
 # Ride-hail estimate: UberX-style formula, roughly Durham-area rates. An estimate, not a quote.
 SHARED_RIDE_PRICING = dict(base_fare=2.36, cost_per_mile=0.76, cost_per_minute=0.25, service_fee=3.58)
 
@@ -40,15 +44,52 @@ WIDE_CRITERIA = ("wait_time", "walking_biking_distance")
 FAR_FROM_STOP_M = 1500  # straight-line; R5 won't plan walks much past ~2 km to/from a bus by itself
 
 
+def _merge(df, extra):
+    """Append another R5 result's options, renumbered so option ids stay unique."""
+    if extra.empty:
+        return df
+    extra = extra.copy()
+    extra["option"] = extra["option"] + (int(df["option"].max()) + 1 if not df.empty else 0)
+    return gpd.GeoDataFrame(pd.concat([df, extra], ignore_index=True), crs=extra.crs)
+
+
 def _itineraries(network, o, d, ui_mode, departure, cache=None, criteria=None):
-    """routing.itineraries is memoised. For bus trips with a waiting/walking preference, merge in a wider search."""
+    """routing.itineraries is memoised. Bus trips with a waiting/walking preference get extra searches merged in:
+    R5 ranks by arrival time and number of rides, so on its own it rarely returns the slower-but-less-walking routes."""
     df = routing.itineraries(network, o, d, ui_mode, departure)
-    if ui_mode in TRANSIT_MODES and criteria in WIDE_CRITERIA:
-        wide = routing.itineraries(network, o, d, ui_mode, departure, wide=True)
-        if not wide.empty:
-            wide = wide.copy()
-            wide["option"] = wide["option"] + (int(df["option"].max()) + 1 if not df.empty else 0)
-            df = gpd.GeoDataFrame(pd.concat([df, wide], ignore_index=True), crs=wide.crs)
+    if ui_mode not in TRANSIT_MODES or criteria not in WIDE_CRITERIA:
+        return df
+    if df.empty or not (routing.summarize_transit_options(df)["num_rides"] > 0).any():
+        return df  # no bus at all from the quick search: the wider ones won't find one either, skip the cost
+    df = _merge(df, routing.itineraries(network, o, d, ui_mode, departure, wide=True))
+    if criteria == "walking_biking_distance":
+        # ask again with each walk/bike stretch capped a bit shorter than the current least-walking route's longest one,
+        # which forces R5 onto stops closer to you (if any bus route works from them)
+        tried = set()
+        for _ in range(4):
+            if df.empty:
+                break
+            s = routing.summarize_transit_options(df)
+            bus = s[s["num_rides"] > 0]
+            if bus.empty:
+                break
+            opt = bus.loc[bus["walking_biking_distance"].idxmin(), "option"]
+            seg = df[(df["option"] == opt) & ~df["transport_mode"].isin(routing.TRANSIT_SEGMENT_MODES)]
+            longest = seg["travel_time"].max().total_seconds() / 60 if not seg.empty else 0
+            cap = min(int(longest) - 3, int(longest * 0.75))
+            if cap < 4 or cap in tried:
+                break
+            tried.add(cap)
+            extra = routing.itineraries(network, o, d, ui_mode, departure, max_access_min=cap)
+            if extra.empty:  # too tight for any bus route: try halfway once
+                cap = (cap + int(longest)) // 2
+                if cap in tried or cap >= int(longest) - 1:
+                    break
+                tried.add(cap)
+                extra = routing.itineraries(network, o, d, ui_mode, departure, max_access_min=cap)
+                if extra.empty:
+                    break
+            df = _merge(df, extra)
     return df
 
 
@@ -149,6 +190,11 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
         leg = _street_leg(network, o, d, "BICYCLE" if access == "bike" else "WALK", departure, cache)
         leg.update(mode=ui_mode, gmaps=gmaps_url(o, d, ui_mode))
         return _no_transit(leg, sched, o, departure, access)
+    # R5 works back from the bus time, so some options "leave" a few minutes before you asked to: drop those
+    starts = df.groupby("option")["departure_time"].min()
+    late_enough = starts[pd.to_datetime(starts) >= pd.Timestamp(departure) - pd.Timedelta(minutes=1)].index
+    if len(late_enough) and len(late_enough) < len(starts):
+        df = df[df["option"].isin(late_enough)]
     summary = routing.summarize_transit_options(df)
     has_bus = bool((summary["num_rides"] > 0).any())
     best = routing.best_option(summary, criteria)
@@ -174,6 +220,13 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
     if has_bus and rides > 0:
         leg["access_mi"] = best["walking_biking_distance"] * routing.METERS_TO_MILES
         leg["access_s"] = best["walking_biking_time"].total_seconds()
+        try:  # is skipping the bus quicker? (cheap: street routes take milliseconds and are cached)
+            direct = _street_leg(network, o, d, "BICYCLE" if access == "bike" else "WALK", departure)
+            if direct["seconds"] < secs - 60:
+                verb = "Biking" if access == "bike" else "Walking"
+                leg["note"] = f"{verb} the whole way is faster: {fmt_dur(direct['seconds'])} ({direct['miles']:.1f} mi)."
+        except NoRoute:
+            pass
         leg["facts"] = [
             ["When", f"Leave {fmt_clock(start)}, arrive {fmt_clock(start + timedelta(seconds=secs))}"],
             ["Buses", " then ".join(f"Route {n}" for n in names)],
@@ -293,7 +346,8 @@ def _street_leg(network, o, d, ui_mode, departure, cache=None):
     kind = {"CAR": "drive", "SHARED_RIDE": "ride", "BICYCLE": "bike", "WALK": "walk"}[ui_mode]
     cost, facts = None, [["Distance", f"{miles:.1f} mi"]]
     if ui_mode == "CAR":
-        facts.append(["Cost", "Gas and parking not estimated"])
+        cost = miles / CAR_MPG * GAS_PRICE
+        facts.append(["Gas", f"about {fmt_money(cost)} (at ${GAS_PRICE:.2f}/gal and {CAR_MPG:.0f} mpg; parking not included)"])
     elif ui_mode == "SHARED_RIDE":
         wait, detour = routing.shared_ride_adjustment()
         drive = secs
