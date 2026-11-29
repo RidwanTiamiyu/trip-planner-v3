@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import urllib.parse
+from collections import OrderedDict
 from datetime import datetime, timedelta
 
 import geopandas as gpd
@@ -364,16 +366,54 @@ def _street_leg(network, o, d, ui_mode, departure, cache=None):
 
 
 # ---------------------------------------------------------------- whole trips
+_PLANS: OrderedDict = OrderedDict()
+_PLANS_LOCK = threading.Lock()
+_IN_FLIGHT: dict = {}
+
+
 def plan(network, sched, stops, leg_modes, departure, criteria, cache=None) -> dict:
+    """Memoised whole-trip plan. Switching from Compare all to one of its modes (same trip, time and preference)
+    reuses the row Compare all already worked out; if that row is still being worked out in another request,
+    wait for it instead of starting the same R5 searches again."""
+    key = (tuple(tuple(round(c, 6) for c in s) for s in stops), tuple(leg_modes), departure, criteria)
+    with _PLANS_LOCK:
+        if key in _PLANS:
+            _PLANS.move_to_end(key)
+            return _PLANS[key]
+        event = _IN_FLIGHT.get(key)
+        owner = event is None
+        if owner:
+            event = _IN_FLIGHT[key] = threading.Event()
+    if not owner:
+        event.wait(timeout=300)
+        with _PLANS_LOCK:
+            if key in _PLANS:
+                return _PLANS[key]
+        return _plan(network, sched, stops, leg_modes, departure, criteria)
+    result = None
+    try:
+        result = _plan(network, sched, stops, leg_modes, departure, criteria)
+        return result
+    finally:
+        with _PLANS_LOCK:
+            if result is not None and result.get("status") != "error":  # don't pin a one-off failure
+                _PLANS[key] = result
+                while len(_PLANS) > 300:
+                    _PLANS.popitem(last=False)
+            _IN_FLIGHT.pop(key, None)
+        event.set()
+
+
+def _plan(network, sched, stops, leg_modes, departure, criteria) -> dict:
     """stops: [(lat, lon), ...] (2+). leg_modes: one ui mode per leg."""
     legs, t = [], departure
     for i, (o, d) in enumerate(zip(stops, stops[1:])):
         mode = leg_modes[i]
         try:
             if mode in ("TRANSIT_WALK", "TRANSIT_BIKE"):
-                leg = _transit_leg(network, sched, o, d, mode, t, criteria, cache)
+                leg = _transit_leg(network, sched, o, d, mode, t, criteria)
             else:
-                leg = _street_leg(network, o, d, mode, t, cache)
+                leg = _street_leg(network, o, d, mode, t)
         except NoRoute as e:
             return {"modes": leg_modes, "stops": [list(x) for x in stops], "status": "error",
                     "error": f"Segment {i + 1}: {e}" if len(stops) > 2 else str(e)}

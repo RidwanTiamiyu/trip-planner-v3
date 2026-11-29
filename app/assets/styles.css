@@ -5,13 +5,16 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: var(--bg); font-size: 15px; }
-.page { max-width: 1500px; margin: 0 auto; padding: 12px; }
+.page { max-width: 1680px; margin: 0 auto; padding: 12px; }
 
 .header { padding: 6px 4px 12px; }
 .header h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; }
 .header .sub { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 
-.main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 12px; margin-bottom: 12px; }
+/* wide screens: controls + results on the left, map on the right (sticks while the left side scrolls) */
+.main { display: grid; grid-template-columns: minmax(380px, 1fr) minmax(0, 1.35fr); gap: 12px; margin-bottom: 12px; align-items: start; }
+.left-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.right-col { position: sticky; top: 12px; min-width: 0; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 
 .lbl { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; text-transform: uppercase; letter-spacing: .03em; }
@@ -63,7 +66,7 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ari
 .gmaps { display: inline-block; margin: 4px 0 8px; font-size: 14px; color: var(--accent); font-weight: 600; text-decoration: none; }
 .gmaps:hover { text-decoration: underline; }
 
-.map-wrap { position: relative; height: 72vh; min-height: 420px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.map-wrap { position: relative; height: calc(100vh - 24px); min-height: 480px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
 .map-wrap .leaflet-container { cursor: crosshair; font: inherit; }
 .legend { position: absolute; top: 10px; right: 10px; z-index: 1000; background: rgba(255,255,255,.95); border: 1px solid var(--line);
           border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.7; pointer-events: none; }
@@ -80,6 +83,7 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ari
   .page { padding: 8px; }
   .header h1 { font-size: 20px; }
   .main { grid-template-columns: 1fr; }
+  .right-col { position: static; }
   .panel { padding: 12px; }
   .map-wrap { height: 60vh; min-height: 340px; }
   .compare .row { grid-template-columns: 1fr auto 70px 56px; padding: 11px 10px; }

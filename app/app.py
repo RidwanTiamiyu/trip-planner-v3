@@ -165,6 +165,7 @@ def serve_layout():
             html.H1("Durham, NC Multimodal Trip Planner"),
             html.P(subtitle(), className="sub")]),
         html.Div(className="main", children=[
+          html.Div(className="left-col", children=[
             html.Section(className="panel controls", children=[
                 *[slot(i) for i in range(MAX_STOPS)],
                 html.Button("+ Add a stop", id="add-stop", n_clicks=0, className="link-btn"),
@@ -203,8 +204,9 @@ def serve_layout():
                 dcc.Loading(type="circle", children=[dcc.Store(id="result"), html.Div(id="results", className="results-body", children=html.P(
                     "Pick a start and a destination, then press Plan trip.", className="hint"))]),
             ]),
+          ]),
+          html.Div(className="right-col", children=[map_component()]),
         ]),
-        map_component(),
         html.Footer(className="footer", children=[
             "Map data © ", html.A("OpenStreetMap contributors", href="https://www.openstreetmap.org/copyright", target="_blank"),
             ". Bus schedules: GoDurham. Routing: R5 via r5py. Address search: Photon by komoot. "
