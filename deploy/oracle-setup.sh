@@ -6,7 +6,7 @@
 # Caddy then fetches a free Let's Encrypt certificate on first start.
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/RidwanTiamiyu/trip-planner-v3.git}"
+REPO_URL="${REPO_URL:-https://github.com/tml-ncat/Multimodal-Trip-Planner.git}"
 BRANCH="${BRANCH:-v3}"
 APP_DIR="$HOME/trip-planner"
 DOMAIN="${DOMAIN:-}"
