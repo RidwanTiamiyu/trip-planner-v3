@@ -6,6 +6,7 @@ import os
 import urllib.parse
 from datetime import datetime, timedelta
 
+import geopandas as gpd
 import pandas as pd
 from shapely.geometry import LineString
 
@@ -35,9 +36,28 @@ GMAPS_TRAVELMODE = {"TRANSIT_WALK": "transit", "TRANSIT_BIKE": "transit", "CAR":
                     "SHARED_RIDE": "driving", "BICYCLE": "bicycling", "WALK": "walking"}
 
 
-def _itineraries(network, o, d, ui_mode, departure, cache=None):
-    """routing.itineraries is memoised; `cache` is kept for call-site compatibility."""
-    return routing.itineraries(network, o, d, ui_mode, departure)
+WIDE_CRITERIA = ("wait_time", "walking_biking_distance")
+FAR_FROM_STOP_M = 1500  # straight-line; R5 won't plan walks much past ~2 km to/from a bus by itself
+
+
+def _itineraries(network, o, d, ui_mode, departure, cache=None, criteria=None):
+    """routing.itineraries is memoised. For bus trips with a waiting/walking preference, merge in a wider search."""
+    df = routing.itineraries(network, o, d, ui_mode, departure)
+    if ui_mode in TRANSIT_MODES and criteria in WIDE_CRITERIA:
+        wide = routing.itineraries(network, o, d, ui_mode, departure, wide=True)
+        if not wide.empty:
+            wide = wide.copy()
+            wide["option"] = wide["option"] + (int(df["option"].max()) + 1 if not df.empty else 0)
+            df = gpd.GeoDataFrame(pd.concat([df, wide], ignore_index=True), crs=wide.crs)
+    return df
+
+
+def _nearest_stop(sched, lat, lon):
+    near = sched.stops_near(lat, lon, 40_000)
+    if near.empty:
+        return None
+    r = near.sort_values("dist_m").iloc[0]
+    return (float(r["stop_lat"]), float(r["stop_lon"])), r["stop_name"], float(r["dist_m"])
 
 
 class NoRoute(Exception):
@@ -116,9 +136,14 @@ def _slope_facts(geoms):
 
 
 # ---------------------------------------------------------------- one leg
-def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None):
-    df = _itineraries(network, o, d, ui_mode, departure, cache)
+def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None, extend=True):
+    df = _itineraries(network, o, d, ui_mode, departure, cache, criteria)
     access = "bike" if ui_mode == "TRANSIT_BIKE" else "walk"
+    no_bus = df.empty or not (routing.summarize_transit_options(df)["num_rides"] > 0).any()
+    if no_bus and extend and sched:
+        longer = _long_access_leg(network, sched, o, d, ui_mode, departure, criteria, access)
+        if longer:
+            return longer
     if df.empty:
         # R5 found nothing at all (e.g. a date with no bus service): fall back to walking/biking the whole way
         leg = _street_leg(network, o, d, "BICYCLE" if access == "bike" else "WALK", departure, cache)
@@ -147,6 +172,8 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None)
         "facts": [], "arrive": (start + timedelta(seconds=secs)).isoformat(),
     }
     if has_bus and rides > 0:
+        leg["access_mi"] = best["walking_biking_distance"] * routing.METERS_TO_MILES
+        leg["access_s"] = best["walking_biking_time"].total_seconds()
         leg["facts"] = [
             ["When", f"Leave {fmt_clock(start)}, arrive {fmt_clock(start + timedelta(seconds=secs))}"],
             ["Buses", " then ".join(f"Route {n}" for n in names)],
@@ -161,6 +188,60 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None)
     # no bus at this time: keep the walk/bike fallback R5 returned, explain why, and find the next bus
     leg["facts"] = [["Distance", f"{best['distance'] * routing.METERS_TO_MILES:.1f} mi"]]
     return _no_transit(leg, sched, o, departure, access)
+
+
+def _long_access_leg(network, sched, o, d, ui_mode, departure, criteria, access):
+    """Start or end is too far from any bus stop for R5 to plan the walk/bike itself: go to the nearest stop
+    first (and/or from the nearest stop at the end), with the bus in between. Returns None if that doesn't help."""
+    near_o = _nearest_stop(sched, *o)
+    near_d = _nearest_stop(sched, *d)
+    o_far = near_o and near_o[2] > FAR_FROM_STOP_M
+    d_far = near_d and near_d[2] > FAR_FROM_STOP_M
+    if not (o_far or d_far):
+        return None
+    street = "BICYCLE" if access == "bike" else "WALK"
+    verb = "Bike" if access == "bike" else "Walk"
+    try:
+        t = departure
+        first = _street_leg(network, o, near_o[0], street, t) if o_far else None
+        if first:
+            t += timedelta(seconds=first["seconds"])
+        mid_o = near_o[0] if o_far else o
+        mid_d = near_d[0] if d_far else d
+        mid = _transit_leg(network, sched, mid_o, mid_d, ui_mode, t, criteria, extend=False)
+        if mid["status"] != "ok":
+            return None
+        t_end = datetime.fromisoformat(mid["arrive"])
+        last = _street_leg(network, near_d[0], d, street, t_end) if d_far else None
+    except NoRoute:
+        return None
+    parts = [x for x in (first, mid, last) if x]
+    start = departure
+    arrive = t_end + timedelta(seconds=last["seconds"] if last else 0)
+    secs = (arrive - start).total_seconds()  # door to door, including any wait for the first bus
+    extra = []
+    notes = []
+    if first:
+        extra.append([f"{verb} to the bus", f"{first['miles']:.1f} mi, {fmt_dur(first['seconds'])} to {near_o[1]}"])
+        notes.append(f"your start is {near_o[2] * routing.METERS_TO_MILES:.1f} mi from the nearest bus stop")
+    if last:
+        extra.append([f"{verb} from the bus", f"{last['miles']:.1f} mi, {fmt_dur(last['seconds'])} from {near_d[1]}"])
+        notes.append(f"your destination is {near_d[2] * routing.METERS_TO_MILES:.1f} mi from the nearest bus stop")
+    label = "Walking" if access == "walk" else "Biking"
+    total_mi = mid.get("access_mi", 0) + sum(x["miles"] for x in (first, last) if x)
+    total_s = mid.get("access_s", 0) + sum(x["seconds"] for x in (first, last) if x)
+    facts = [["When", f"Leave {fmt_clock(start)}, arrive {fmt_clock(arrive)}"]] + \
+        [[label + " in total", f"{total_mi:.1f} mi, {fmt_dur(total_s)}"] if f[0] == label else f
+         for f in mid["facts"] if f[0] != "When"] + extra
+    lines = []
+    for x in parts:
+        for ln in x["lines"]:
+            if x is not mid:
+                ln = dict(ln, name=verb, color=COLORS[access])
+            lines.append(ln)
+    return {"mode": ui_mode, "seconds": secs, "miles": sum(x["miles"] for x in parts), "cost": mid["cost"],
+            "status": "ok", "facts": facts, "lines": lines, "gmaps": gmaps_url(o, d, ui_mode), "arrive": arrive.isoformat(),
+            "note": f"Long {access} to the bus: {' and '.join(notes)}. Shown anyway so you can decide."}
 
 
 def _no_transit(leg, sched, o, departure, access):
@@ -178,7 +259,9 @@ def _no_transit(leg, sched, o, departure, access):
         return leg
     radius = schedule.NEARBY_STOP_M if access == "walk" else schedule.NEARBY_STOP_M * 2.5
     if sched.stops_near(o[0], o[1], radius).empty:
-        leg["no_transit"] = {"text": f"No bus stops within a 10-minute {access} of your start."}
+        near = _nearest_stop(sched, *o)
+        where = f" The nearest stop is {near[1]}, {near[2] * routing.METERS_TO_MILES:.1f} mi away." if near else ""
+        leg["no_transit"] = {"text": f"No bus trip found for this time.{where}"}
         return leg
     soon = sched.next_departure(o[0], o[1], departure, radius_m=radius)
     if soon and soon[0] - departure <= timedelta(minutes=30):

@@ -51,13 +51,17 @@ BIKE_SPEED_KMH = float(os.environ.get("BIKE_SPEED_KMH", "12"))
 # R5 also enumerates "nearly as good" bus paths (default 5 min of slack). We only show the best one, and turning
 # the slack off makes bus queries 2-4x faster in Durham tests with the same or better answers.
 SUBOPTIMAL_MINUTES = int(os.environ.get("R5_SUBOPTIMAL_MINUTES", "0"))
+# ...but "least waiting" / "least walking" benefit from those near-misses (e.g. a route 5 min slower with 1 km
+# less walking), so for those preferences we run a second, wider search and merge the options.
+WIDE_SUBOPTIMAL_MINUTES = int(os.environ.get("R5_WIDE_SUBOPTIMAL_MINUTES", "5"))
+_LOCAL = threading.local()
 
 _orig_task_init = r5py.r5.regional_task.RegionalTask.__init__
 
 
 def _task_init(self, *args, **kwargs):
     _orig_task_init(self, *args, **kwargs)
-    self._regional_task.suboptimalMinutes = SUBOPTIMAL_MINUTES
+    self._regional_task.suboptimalMinutes = getattr(_LOCAL, "suboptimal", SUBOPTIMAL_MINUTES)
 
 
 r5py.r5.regional_task.RegionalTask.__init__ = _task_init
@@ -102,20 +106,21 @@ _CACHE_LOCK = threading.Lock()
 CACHE_SIZE = 256
 
 
-def itineraries(network, origin, destination, ui_mode: str, departure: datetime) -> gpd.GeoDataFrame:
+def itineraries(network, origin, destination, ui_mode: str, departure: datetime, wide: bool = False) -> gpd.GeoDataFrame:
     """One DetailedItineraries call (memoised). Returns a GeoDataFrame with columns
     option, segment, transport_mode, departure_time, distance, travel_time, wait_time, route_id, geometry.
 
     Results are cached by (stops, mode, departure): changing the bus preference, switching between
     Compare all and a single mode, or re-planning the same trip doesn't ask R5 again.
     Ride-hail shares the driving route."""
-    key = (tuple(origin), tuple(destination), "CAR" if ui_mode == "SHARED_RIDE" else ui_mode, departure)
+    key = (tuple(origin), tuple(destination), "CAR" if ui_mode == "SHARED_RIDE" else ui_mode, departure, wide)
     with _CACHE_LOCK:
         if key in _CACHE:
             _CACHE.move_to_end(key)
             return _CACHE[key]
     transport_modes, access_modes, egress_modes = UI_MODES[ui_mode]
     o, d = _points(origin, destination)
+    _LOCAL.suboptimal = WIDE_SUBOPTIMAL_MINUTES if wide else SUBOPTIMAL_MINUTES
     df = gpd.GeoDataFrame(r5py.DetailedItineraries(
         network,
         origins=o,

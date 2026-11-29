@@ -58,6 +58,7 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ari
 .facts dd { margin: 0; }
 .notice { padding: 9px 11px; border-radius: 8px; font-size: 14px; margin: 6px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .notice.warn { background: var(--warn-bg); color: var(--warn); }
+.notice.info { background: var(--accent-bg); color: #1e4f8f; }
 .notice.error { background: var(--bad-bg); color: var(--bad); }
 .gmaps { display: inline-block; margin: 4px 0 8px; font-size: 14px; color: var(--accent); font-weight: 600; text-decoration: none; }
 .gmaps:hover { text-decoration: underline; }

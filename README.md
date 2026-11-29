@@ -43,9 +43,10 @@ First start builds the R5 transport network (about 20 s for Durham; cached after
 | `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` | Area the OSM extract covers; clicks and searches outside it are refused politely |
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |
 | `PHOTON_URL` | `https://photon.komoot.io/api/` | Address search ([Photon](https://github.com/komoot/photon), OpenStreetMap data; fair use, self-host if traffic grows) |
-| `MAP_TILES` | Carto Positron | Leaflet tile URL template |
+| `MAP_TILES` | OpenStreetMap standard tiles | Leaflet tile URL template (no key; see the OSM tile policy) |
 | `WALK_SPEED_KMH` / `BIKE_SPEED_KMH` | `4.8` / `12` | Walking (3 mph) and cycling speeds |
-| `R5_SUBOPTIMAL_MINUTES` | `0` | Slack for R5's "nearly as good" bus paths; 0 is 2-4x faster |
+| `R5_SUBOPTIMAL_MINUTES` | `0` | Slack for R5's "nearly as good" bus paths; 0 is 2-4x faster and gave equal or better "fastest" answers in tests |
+| `R5_WIDE_SUBOPTIMAL_MINUTES` | `5` | Extra wider search merged in for the "least waiting" and "least walking" preferences |
 | `PORT` | `8050` | HTTP port |
 
 ## Data
