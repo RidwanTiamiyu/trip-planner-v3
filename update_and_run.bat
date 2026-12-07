@@ -45,20 +45,20 @@ if not "%CHANGES%"=="0" goto :local_edits
 rem ---- get the latest from GitHub ----------------------------------------
 echo.
 echo Getting the latest code from GitHub...
-git fetch origin --prune
+git fetch --all --prune
 if errorlevel 1 goto :fail
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD') do set "CUR=%%b"
 if defined BRANCH goto :have_branch
 echo.
 echo Branches on GitHub:
-git branch -r --format="   %%(refname:lstrip=3)" | findstr /v /c:"HEAD"
+git branch -r --format="   %%(refname:lstrip=2)" | findstr /v /c:"HEAD"
 echo.
-set /p "BRANCH=Branch to run (press Enter for %CUR%): "
+set /p "BRANCH=Branch to run, name only, e.g. r5r-engine (press Enter for %CUR%): "
 if not defined BRANCH set "BRANCH=%CUR%"
 :have_branch
 git checkout "%BRANCH%"
 if errorlevel 1 goto :fail
-git pull --ff-only origin "%BRANCH%"
+git pull --ff-only
 if errorlevel 1 goto :fail
 echo.
 echo Now on branch %BRANCH%:
