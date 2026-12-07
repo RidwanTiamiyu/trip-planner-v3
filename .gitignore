@@ -11,3 +11,8 @@ data/raw/
 data/gtfs_latest.zip
 data/dem_n*.tif
 data/durham_latest.osm.pbf
+
+# r5r engine: downloaded R5 jar and built network (engine_r5r.py)
+data/r5r/
+# update_and_run.bat: remembers which requirements.txt it last installed
+.requirements.installed

@@ -23,13 +23,26 @@ Everything needed to run is in git, including a 22 MB DEM crop. No separate down
 ```bash
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-# Java 21 is required (r5py starts a JVM). Check: java -version
+# Java 21 is required (R5 runs in a JVM). Check: java -version
 python app/app.py                                      # http://127.0.0.1:8050
 ```
 
 Or with Docker: `docker compose up --build` then open http://localhost.
 
-First start builds the R5 transport network (about 20 s for Durham; cached afterwards in `~/.cache/r5py`).
+**Windows, one click:** double-click `update_and_run.bat`. It pulls the latest code from GitHub (asks which branch),
+installs packages only when `requirements.txt` changed, starts the app and opens the browser. If you have edited
+files it stops instead of overwriting them.
+
+First start builds the R5 transport network (about 30 s for Durham; cached afterwards in `data/r5r/`).
+
+## Routing engines
+
+| `ROUTING_ENGINE` | What runs | Notes |
+|---|---|---|
+| `r5r` (default) | r5r 2.5.0's Java core on R5 v7.6, from Python via JPype (`app/engine_r5r.py`) | ~13x faster bus planning. No R needed. Downloads the R5 v7.6 jar (65 MB) once into `data/r5r/` |
+| `r5py` | r5py 1.x on R5 v7.5.1 (`app/engine_r5py.py`) | the original engine, kept for comparison |
+
+Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engine-benchmark.md).
 
 ## Configuration (environment variables)
 

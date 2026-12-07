@@ -1,4 +1,4 @@
-"""Durham, NC Multimodal Trip Planner: Dash UI over r5py (R5)."""
+"""Durham, NC Multimodal Trip Planner: Dash UI over R5 (r5r's Java core by default, or r5py)."""
 from __future__ import annotations
 
 import proj_env  # noqa: F401  (must run before rasterio/pyproj load)
@@ -210,7 +210,7 @@ def serve_layout():
         ]),
         html.Footer(className="footer", children=[
             "Map data © ", html.A("OpenStreetMap contributors", href="https://www.openstreetmap.org/copyright", target="_blank"),
-            ". Bus schedules: GoDurham. Routing: R5 via r5py. Address search: Photon by komoot. "
+            ". Bus schedules: GoDurham. Routing: R5 via " + ("r5py" if routing.ENGINE == "r5py" else "r5r") + ". Address search: Photon by komoot. "
             "Times and ride-hail fares are estimates."]),
     ])
 

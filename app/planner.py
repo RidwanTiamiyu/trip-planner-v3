@@ -58,7 +58,8 @@ def _merge(df, extra):
 def _itineraries(network, o, d, ui_mode, departure, cache=None, criteria=None):
     """routing.itineraries is memoised. Bus trips with a waiting/walking preference get extra searches merged in:
     R5 ranks by arrival time and number of rides, so on its own it rarely returns the slower-but-less-walking routes."""
-    df = routing.itineraries(network, o, d, ui_mode, departure)
+    # "Fastest" needs only the fastest bus trip (RAPTOR in the r5r engine); other preferences compare options
+    df = routing.itineraries(network, o, d, ui_mode, departure, fastest=criteria in (None, "total_time"))
     if ui_mode not in TRANSIT_MODES or criteria not in WIDE_CRITERIA:
         return df
     if df.empty or not (routing.summarize_transit_options(df)["num_rides"] > 0).any():

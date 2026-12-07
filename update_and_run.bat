@@ -1,0 +1,135 @@
+@echo off
+rem ==========================================================================
+rem  Trip planner: one click to get the latest code from GitHub and run it.
+rem    Double-click: asks which branch (Enter keeps the current one).
+rem    Or from a terminal:  update_and_run.bat r5r-engine
+rem  It never throws away your own edits: if you changed files, it stops and says so.
+rem ==========================================================================
+setlocal EnableExtensions
+
+rem Run from a temporary copy, so "git pull" can safely update this very file.
+if /i not "%~1"=="__fromtemp" (
+    copy /y "%~f0" "%TEMP%\trip_planner_update_and_run.bat" >nul
+    "%TEMP%\trip_planner_update_and_run.bat" __fromtemp "%~dp0" %1
+)
+
+rem ---- settings ------------------------------------------------------------
+rem Conda environment to use if the repo has no .venv folder
+set "CONDA_ENV=trip_planner_env"
+set "PORT=8050"
+
+set "SCRIPT_DIR=%~2"
+set "BRANCH=%~3"
+title Trip planner
+
+rem ---- find the repo -----------------------------------------------------
+set "REPO="
+if exist "%SCRIPT_DIR%.git" set "REPO=%SCRIPT_DIR%"
+if not defined REPO if exist "%USERPROFILE%\trip-planner-v3\.git" set "REPO=%USERPROFILE%\trip-planner-v3\"
+if not defined REPO goto :no_repo
+cd /d "%REPO%"
+echo Repo: %CD%
+
+rem ---- find Git ----------------------------------------------------------
+where git >nul 2>nul && goto :git_ok
+if exist "%ProgramFiles%\Git\cmd\git.exe" set "PATH=%ProgramFiles%\Git\cmd;%PATH%"
+if exist "%LOCALAPPDATA%\Programs\Git\cmd\git.exe" set "PATH=%LOCALAPPDATA%\Programs\Git\cmd;%PATH%"
+where git >nul 2>nul || goto :no_git
+:git_ok
+
+rem ---- stop if there are local edits (never overwrite them) ----------------
+set "CHANGES=0"
+for /f %%c in ('git status --porcelain --untracked-files^=no ^| find /c /v ""') do set "CHANGES=%%c"
+if not "%CHANGES%"=="0" goto :local_edits
+
+rem ---- get the latest from GitHub ----------------------------------------
+echo.
+echo Getting the latest code from GitHub...
+git fetch origin --prune
+if errorlevel 1 goto :fail
+for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD') do set "CUR=%%b"
+if defined BRANCH goto :have_branch
+echo.
+echo Branches on GitHub:
+git branch -r --format="   %%(refname:lstrip=3)" | findstr /v /c:"HEAD"
+echo.
+set /p "BRANCH=Branch to run (press Enter for %CUR%): "
+if not defined BRANCH set "BRANCH=%CUR%"
+:have_branch
+git checkout "%BRANCH%"
+if errorlevel 1 goto :fail
+git pull --ff-only origin "%BRANCH%"
+if errorlevel 1 goto :fail
+echo.
+echo Now on branch %BRANCH%:
+git log -1 --format="   %%h  %%s  (%%cr)"
+
+rem ---- Python: Anaconda base, then the repo's .venv or the conda env -------
+set "CONDA_ROOT="
+for %%d in ("%USERPROFILE%\anaconda3" "%USERPROFILE%\miniconda3" "%LOCALAPPDATA%\anaconda3" "%ProgramData%\anaconda3" "%ProgramData%\miniconda3") do if not defined CONDA_ROOT if exist "%%~d\Scripts\activate.bat" set "CONDA_ROOT=%%~d"
+if defined CONDA_ROOT call "%CONDA_ROOT%\Scripts\activate.bat" "%CONDA_ROOT%"
+if exist ".venv\Scripts\activate.bat" goto :use_venv
+if not defined CONDA_ROOT goto :no_python
+call "%CONDA_ROOT%\Scripts\activate.bat" %CONDA_ENV%
+if errorlevel 1 goto :no_python
+echo Python: conda env %CONDA_ENV%
+goto :python_ok
+:use_venv
+call ".venv\Scripts\activate.bat"
+echo Python: .venv
+:python_ok
+
+rem ---- install packages only when requirements.txt changed -----------------
+set "REQHASH="
+for /f "skip=1 delims=" %%h in ('certutil -hashfile requirements.txt SHA256 ^| findstr /v ":"') do if not defined REQHASH set "REQHASH=%%h"
+set "OLDHASH="
+if exist ".requirements.installed" set /p OLDHASH=<".requirements.installed"
+if "%REQHASH%"=="%OLDHASH%" goto :packages_ok
+echo.
+echo requirements.txt changed: checking Python packages, this can take a few minutes...
+python -m pip install -r requirements.txt
+if errorlevel 1 goto :fail
+> ".requirements.installed" echo %REQHASH%
+:packages_ok
+
+rem ---- open the browser once the app answers, then run it -----------------
+start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 300;$i++){try{(New-Object Net.Sockets.TcpClient('127.0.0.1',%PORT%)).Close();Start-Process 'http://127.0.0.1:%PORT%';break}catch{Start-Sleep -Seconds 2}}"
+echo.
+echo Starting the trip planner on http://127.0.0.1:%PORT%
+echo The browser opens by itself when it's ready. The first start after a data change takes about a minute.
+echo Keep this window open while you use the app. Close it, or press Ctrl+C, to stop.
+echo.
+python app\app.py
+echo.
+echo The app stopped.
+pause
+exit /b 0
+
+:no_repo
+echo Could not find the trip planner repo. Put this file in the repo folder, or clone it to %USERPROFILE%\trip-planner-v3
+pause
+exit /b 1
+:no_git
+echo Git was not found. Install Git for Windows from https://git-scm.com/download/win and run this again.
+pause
+exit /b 1
+:local_edits
+echo.
+echo You have edited files in this folder, so nothing was updated:
+git status --short --untracked-files=no
+echo.
+echo Keep them:   git stash        (puts them aside; "git stash pop" brings them back)
+echo Drop them:   git checkout -- .
+echo Then run this again.
+pause
+exit /b 1
+:no_python
+echo Could not find Python: no .venv folder in the repo and no conda env named %CONDA_ENV%.
+echo Edit CONDA_ENV near the top of this file to your environment's name.
+pause
+exit /b 1
+:fail
+echo.
+echo Something went wrong above. Nothing was deleted; scroll up for the message.
+pause
+exit /b 1

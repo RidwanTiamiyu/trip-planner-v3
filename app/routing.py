@@ -1,4 +1,7 @@
-"""Routing layer: wraps r5py 1.x and keeps all R5 calls in one place."""
+"""Routing layer: keeps all R5 calls in one place, behind one of two interchangeable engines.
+
+ROUTING_ENGINE=r5r (default): r5r 2.5's Java core on R5 v7.6, driven from Python (engine_r5r.py); no R needed.
+ROUTING_ENGINE=r5py: the original r5py 1.x path (engine_r5py.py), kept for side-by-side comparison."""
 from __future__ import annotations
 
 import logging
@@ -11,8 +14,6 @@ from zoneinfo import ZoneInfo
 
 import geopandas as gpd
 import numpy as np
-import r5py
-from shapely.geometry import Point
 
 log = logging.getLogger(__name__)
 
@@ -50,73 +51,32 @@ METERS_TO_MILES = 0.000621371
 # 4.8 km/h = 3 mph, a common planning value (r5py's default 3.6 km/h made every bus trip's walk ~30% longer)
 WALK_SPEED_KMH = float(os.environ.get("WALK_SPEED_KMH", "4.8"))
 BIKE_SPEED_KMH = float(os.environ.get("BIKE_SPEED_KMH", "16"))  # ~10 mph, a typical commuting pace
-# R5 also enumerates "nearly as good" bus paths (default 5 min of slack). We only show the best one, and turning
-# the slack off makes bus queries 2-4x faster in Durham tests with the same or better answers.
-SUBOPTIMAL_MINUTES = int(os.environ.get("R5_SUBOPTIMAL_MINUTES", "0"))
-# ...but "least waiting" / "least walking" benefit from those near-misses (e.g. a route 5 min slower with 1 km
-# less walking), so for those preferences we run a second, wider search and merge the options.
-WIDE_SUBOPTIMAL_MINUTES = int(os.environ.get("R5_WIDE_SUBOPTIMAL_MINUTES", "5"))
-_LOCAL = threading.local()
-
-_orig_task_init = r5py.r5.regional_task.RegionalTask.__init__
-
-
-def _task_init(self, *args, **kwargs):
-    _orig_task_init(self, *args, **kwargs)
-    self._regional_task.suboptimalMinutes = getattr(_LOCAL, "suboptimal", SUBOPTIMAL_MINUTES)
-
-
-r5py.r5.regional_task.RegionalTask.__init__ = _task_init
-
-# r5py's TripPlanner searches for bus stops up to a fixed 1 hour of walking/biking from each end and ignores
-# max_time_walking. Let a call narrow that per thread (used by the "least walking" search).
-from r5py.r5 import trip_planner as _tp  # noqa: E402
-
-_orig_tp_init = _tp.TripPlanner.__init__
-
-
-def _tp_init(self, *args, **kwargs):
-    _orig_tp_init(self, *args, **kwargs)
-    limit = getattr(_LOCAL, "max_access", None)
-    if limit is not None:
-        self.MAX_ACCESS_TIME = self.MAX_EGRESS_TIME = limit
-
-
-_tp.TripPlanner.__init__ = _tp_init
-
-MODE = r5py.TransportMode
-UI_MODES = {
-    # ui value : (transport_modes, access_modes, egress_modes)
-    "TRANSIT_WALK": ([MODE.TRANSIT], [MODE.WALK], [MODE.WALK]),
-    "TRANSIT_BIKE": ([MODE.TRANSIT, MODE.BICYCLE], [MODE.BICYCLE], [MODE.BICYCLE]),
-    "CAR": ([MODE.CAR], [], []),
-    "BICYCLE": ([MODE.BICYCLE], [], []),
-    "WALK": ([MODE.WALK], [], []),
-    "SHARED_RIDE": ([MODE.CAR], [], []),
-}
-TRANSIT_SEGMENT_MODES = {MODE.BUS, MODE.RAIL, MODE.TRAM, MODE.SUBWAY, MODE.FERRY, MODE.TRANSIT}
+ENGINE = os.environ.get("ROUTING_ENGINE", "r5r").strip().lower()
+UI_MODES = ("TRANSIT_WALK", "TRANSIT_BIKE", "CAR", "BICYCLE", "WALK", "SHARED_RIDE")
+# segment modes that ride a vehicle on a schedule (both engines report modes as plain names)
+TRANSIT_SEGMENT_MODES = {"BUS", "RAIL", "TRAM", "SUBWAY", "FERRY", "TRANSIT", "CABLE_CAR", "GONDOLA", "FUNICULAR", "AIR"}
+# "Least waiting" / "least walking" also ask for "nearly as good" bus paths (5 min of slack) and merge them in.
 
 
 def dem_available() -> bool:
     return bool(DEM_PATHS)
 
 
-def load_network() -> r5py.TransportNetwork:
+def load_network():
+    """The routing engine with the Durham network loaded. Same .itineraries() interface either way."""
     for p in (OSM_PATH, GTFS_PATH):
         if not p.exists():
             raise FileNotFoundError(f"Missing data file: {p}")
-    kwargs = {}
-    if USE_DEM_FOR_ROUTING and DEM_PATH.exists():
-        kwargs["elevation_model"] = DEM_PATH
-        log.info("R5 will use DEM for walk/bike costs: %s", DEM_PATH)
-    log.info("Building transport network from %s + %s", OSM_PATH, GTFS_PATH)
-    return r5py.TransportNetwork(OSM_PATH, [GTFS_PATH], **kwargs)
-
-
-def _points(lat_lon_origin, lat_lon_dest):
-    o = gpd.GeoDataFrame([{"id": "origin", "geometry": Point(lat_lon_origin[1], lat_lon_origin[0])}], crs="EPSG:4326")
-    d = gpd.GeoDataFrame([{"id": "destination", "geometry": Point(lat_lon_dest[1], lat_lon_dest[0])}], crs="EPSG:4326")
-    return o, d
+    dem = DEM_PATH if USE_DEM_FOR_ROUTING and DEM_PATH.exists() else None
+    if dem:
+        log.info("R5 will use DEM for walk/bike costs: %s", dem)
+    if ENGINE == "r5py":
+        import engine_r5py as engine
+    else:
+        import engine_r5r as engine
+    log.info("Routing engine %s: building transport network from %s + %s", engine.Engine.name, OSM_PATH, GTFS_PATH)
+    return engine.Engine(OSM_PATH, [GTFS_PATH], dem, cache_dir=DATA_DIR / "r5r",
+                         walk_kmh=WALK_SPEED_KMH, bike_kmh=BIKE_SPEED_KMH)
 
 
 _CACHE: OrderedDict = OrderedDict()
@@ -125,34 +85,24 @@ CACHE_SIZE = 256
 
 
 def itineraries(network, origin, destination, ui_mode: str, departure: datetime, wide: bool = False,
-                max_access_min: int | None = None) -> gpd.GeoDataFrame:
-    """One DetailedItineraries call (memoised). Returns a GeoDataFrame with columns
+                max_access_min: int | None = None, fastest: bool = False) -> gpd.GeoDataFrame:
+    """One itinerary search (memoised). Returns a GeoDataFrame with columns
     option, segment, transport_mode, departure_time, distance, travel_time, wait_time, route_id, geometry.
 
-    Results are cached by (stops, mode, departure): changing the bus preference, switching between
+    fastest=True asks only for the fastest bus trip, which the r5r engine answers with RAPTOR (much faster);
+    preferences that compare options (fewest transfers, least waiting/walking) ask for alternatives.
+    Results are cached by (stops, mode, departure, search): changing the bus preference, switching between
     Compare all and a single mode, or re-planning the same trip doesn't ask R5 again.
     Ride-hail shares the driving route."""
-    key = (tuple(origin), tuple(destination), "CAR" if ui_mode == "SHARED_RIDE" else ui_mode, departure, wide, max_access_min)
+    mode = "CAR" if ui_mode == "SHARED_RIDE" else ui_mode
+    fastest = fastest and mode.startswith("TRANSIT")
+    key = (tuple(origin), tuple(destination), mode, departure, wide, max_access_min, fastest)
     with _CACHE_LOCK:
         if key in _CACHE:
             _CACHE.move_to_end(key)
             return _CACHE[key]
-    transport_modes, access_modes, egress_modes = UI_MODES[ui_mode]
-    o, d = _points(origin, destination)
-    _LOCAL.suboptimal = WIDE_SUBOPTIMAL_MINUTES if wide else SUBOPTIMAL_MINUTES
-    # cap the walk/bike to and from the bus, to find routes with less walking/biking
-    _LOCAL.max_access = timedelta(minutes=max_access_min) if max_access_min else None
-    df = gpd.GeoDataFrame(r5py.DetailedItineraries(
-        network,
-        origins=o,
-        destinations=d,
-        departure=departure,
-        transport_modes=transport_modes,
-        access_modes=access_modes,
-        egress_modes=egress_modes,
-        speed_walking=WALK_SPEED_KMH,
-        speed_cycling=BIKE_SPEED_KMH,
-    ))  # may be empty: callers turn that into a friendly message
+    df = network.itineraries(origin, destination, mode, departure, wide=wide,
+                             max_access_min=max_access_min, fastest=fastest)
     with _CACHE_LOCK:
         _CACHE[key] = df
         while len(_CACHE) > CACHE_SIZE:
