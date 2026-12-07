@@ -16,3 +16,5 @@ data/durham_latest.osm.pbf
 data/r5r/
 # update_and_run.bat: remembers which requirements.txt it last installed
 .requirements.installed
+# benchmark output
+scripts/benchmark/app_*.json
