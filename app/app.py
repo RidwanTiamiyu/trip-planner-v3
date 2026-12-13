@@ -947,10 +947,12 @@ def acc_run(_go, origin_v, mode, minutes, when_key, groups, view, options):
         for poly in ring["leaflet"]:
             shapes.append(dl.Polygon(positions=poly, interactive=False, pathOptions={
                 "color": REACH_COLOR, "weight": 1, "opacity": 0.5, "fillColor": REACH_COLOR, "fillOpacity": opacity}))
-    pins = [dl.DivMarker(position=[f["lat"], f["lon"]], iconOptions=place_icon(f["category"]),
+    # every marker gets a fixed id: the map then matches markers by id, not by list position. Without it a
+    # shorter list reused old markers, and a DivMarker keeps its first icon (the start pin showed a pharmacy).
+    pins = [dl.DivMarker(id=f"acc-place-{f['idx']}", position=[f["lat"], f["lon"]], iconOptions=place_icon(f["category"]),
                          children=dl.Tooltip(f"{f['name']} · {f['minutes']} min"))
             for f in found]
-    pins.append(dl.DivMarker(position=list(origin), iconOptions=START_ICON, interactive=False, zIndexOffset=1000,
+    pins.append(dl.DivMarker(id="acc-start", position=list(origin), iconOptions=START_ICON, interactive=False, zIndexOffset=1000,
                              children=dl.Tooltip("Start", permanent=True, direction="right", offset=[12, -22],
                                                  className="pin-label")))
     b = rings[-1]["polygon"].bounds  # lon/lat

@@ -148,7 +148,7 @@ def places_within(grid: dict, minutes: int, groups: list[str]) -> list[dict]:
     inside = (col >= 0) & (col < w) & (row >= 0) & (row < h) & np.isin(_PCAT, cats)
     t = np.full(len(PLACES), 255, dtype=np.int64)
     t[inside] = arr[row[inside], col[inside]]
-    found = [{**{k: PLACES[i][k] for k in ("category", "name", "lat", "lon")}, "minutes": int(t[i])}
+    found = [{**{k: PLACES[i][k] for k in ("category", "name", "lat", "lon")}, "minutes": int(t[i]), "idx": int(i)}
              for i in np.flatnonzero(t <= minutes)]
     found.sort(key=lambda r: (r["minutes"], r["name"]))
     return found
