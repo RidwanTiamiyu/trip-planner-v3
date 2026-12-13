@@ -10,6 +10,8 @@ services:
       USE_DEM_FOR_ROUTING: "0"
       # routing engine: r5r (fast, default) or r5py (the old one). Change and run `docker compose up -d` to switch.
       ROUTING_ENGINE: r5r
+      # optional free CARTO key for a cleaner light map (put CARTO_KEY=... in .env, never in git)
+      CARTO_KEY: ${CARTO_KEY:-}
     volumes:
       # drop a dem.tif here on the server (too big for git); the app picks it up automatically
       - ./data:/app/data

@@ -66,6 +66,23 @@ COVER = [[MIN_LAT, MIN_LON], [MAX_LAT, MAX_LON]]
 TILE_URL = os.environ.get("MAP_TILES", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
 TILE_ATTR = os.environ.get("MAP_TILES_ATTRIBUTION",
                            '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors')
+# Light map (default): the same OpenStreetMap tiles shown in grey (styles.css .tiles-light), so routes and
+# reach areas stand out. With a free CARTO key in CARTO_KEY (.env on the server, never in git) it switches
+# to CARTO's Positron, a map drawn light on purpose (https://carto.com/basemaps).
+CARTO_KEY = os.environ.get("CARTO_KEY", "").strip()
+
+
+def base_layers():
+    if CARTO_KEY:
+        light = dl.TileLayer(url="https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png?key=" + CARTO_KEY,
+                             attribution=TILE_ATTR + ' &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                             maxZoom=19)
+    else:
+        light = dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=19, className="tiles-light")
+    return dl.LayersControl(position="topright", children=[
+        dl.BaseLayer(light, name="Light map", checked=True),
+        dl.BaseLayer(dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=19), name="Standard map"),
+    ])
 MAX_STOPS = 5  # start + up to 4 destinations
 MODES = [  # (id suffix, label)
     ("COMPARE", "Compare all"),
@@ -104,7 +121,7 @@ def map_component():
         dl.Map(id="map", center=[CENTER["lat"], CENTER["lon"]], zoom=11, doubleClickZoom=False,
                viewport={"bounds": COVER, "transition": "fitBounds"}, style={"width": "100%", "height": "100%"},
                children=[
-                   dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=19),
+                   base_layers(),
                    dl.Rectangle(bounds=COVER, fill=False, color="#94a3b8", weight=2, dashArray="6 6", interactive=False),
                    dl.LayerGroup(id="reach-layer"),
                    dl.LayerGroup(id="route-layer"),
@@ -178,6 +195,23 @@ ACC_MODES = [("TRANSIT_WALK", "Bus + walk"), ("TRANSIT_BIKE", "Bus + bike"), ("W
 ACC_MODE_WORDS = {"TRANSIT_WALK": "bus + walking", "TRANSIT_BIKE": "bus + biking", "WALK": "walking", "BICYCLE": "bike",
                   "CAR": "car"}
 ACC_WHEN = [("weekday_am", "Weekday 8 AM"), ("saturday", "Saturday noon"), ("now", "Leave now")]
+REACH_COLOR = "#2563eb"
+# the starting spot: a dark map pin, unlike any place colour
+START_ICON = {"className": "start-pin", "iconSize": [30, 40], "iconAnchor": [15, 39], "popupAnchor": [0, -36],
+              "html": '<svg width="30" height="40" viewBox="0 0 30 40"><path d="M15 39C15 39 28 24 28 14A13 13 0 0 0 2 14'
+                      'C2 24 15 39 15 39Z" fill="#111827" stroke="#fff" stroke-width="2.5"/>'
+                      '<circle cx="15" cy="14" r="5" fill="#fff"/></svg>'}
+
+
+def place_icon(cat: str) -> dict:
+    """Round white badge with the category's emoji and a ring in its colour."""
+    return {"className": "place-marker", "iconSize": [26, 26], "iconAnchor": [13, 13], "popupAnchor": [0, -13],
+            "html": f'<div class="place-icon" style="border-color:{access.CAT_COLOR[cat]}">{access.CAT_ICON[cat]}</div>'}
+
+
+def place_badge(cat: str):
+    return html.Span(access.CAT_ICON[cat], className="place-badge", title=access.CAT_LABEL[cat],
+                     style={"borderColor": access.CAT_COLOR[cat]})
 
 
 def access_panel():
@@ -842,7 +876,7 @@ def _access_view(origin_label, mode, minutes, when, groups, rings, found):
     by_cat: dict = {}
     for f in found:
         by_cat.setdefault(f["category"], []).append(f)
-    area = access.sq_miles(rings[-1]["polygon"]) if rings else 0.0
+    area = rings[-1]["sq_mi"] if rings else 0.0
     when_txt = f"{planner.fmt_date(when, weekday=True)} at {planner.fmt_clock(when)}"
     children = [
         html.H3(f"Within {minutes} min by {ACC_MODE_WORDS[mode]}", className="plan-head"),
@@ -853,13 +887,13 @@ def _access_view(origin_label, mode, minutes, when, groups, rings, found):
             continue
         items = [f for c in cats for f in by_cat.get(c, [])]
         items.sort(key=lambda f: (f["minutes"], f["name"]))
-        dots = [html.Span(className="dot", style={"background": access.CAT_COLOR[c]}) for c in cats]
+        dots = [place_badge(c) for c in cats]
         if not items:
             children.append(html.Div(className="acc-group", children=[
                 html.H4([*dots, f"{label}: none within {minutes} min"])]))
             continue
         first = items[0]
-        rows = [html.Li([html.Span(className="dot", style={"background": access.CAT_COLOR[f["category"]]}),
+        rows = [html.Li([place_badge(f["category"]),
                          f"{f['name']}", html.Span(f" · {f['minutes']} min", className="muted"),
                          html.Span(f" · {access.CAT_LABEL[f['category']]}", className="muted") if len(cats) > 1 else None])
                 for f in items[:25]]
@@ -869,7 +903,7 @@ def _access_view(origin_label, mode, minutes, when, groups, rings, found):
             html.P(f"Nearest: {first['name']}, about {first['minutes']} min", className="acc-nearest"),
             html.Details([html.Summary(f"Show all{more}"), html.Ul(rows, className="acc-list")]),
         ]))
-    shades = [html.Span(className="swatch wide", style={"background": "#2563eb", "opacity": op}) for op in (0.55, 0.3)]
+    shades = [html.Span(className="swatch wide", style={"background": REACH_COLOR, "opacity": op}) for op in (0.55, 0.3)]
     children.append(html.P([*shades, f" Shaded area: where you can get within {minutes} min; darker = closer "
                             f"(rings every {access.BAND_STEP} min)."], className="hint"))
     children.append(html.P("Times are typical, not best-case: the middle value over a 10-minute departure window, read "
@@ -896,9 +930,9 @@ def acc_run(_go, origin_v, mode, minutes, when_key, groups, view, options):
     when = access.departure_for(when_key)
     minutes = int(minutes or 30)
     try:
-        grid = access.reach(network, origin, mode, when, minutes)
-        rings = access.bands(grid, minutes)
-        found = access.places_within(grid, minutes, groups or [])
+        res = access.reach(network, origin, mode, when)
+        rings = [r for r in res["rings"] if r["minutes"] <= minutes]
+        found = access.places_within(res["grid"], minutes, groups or [])
     except Exception:
         log.exception("Reach failed for %s %s", origin, mode)
         return (html.Div("Something went wrong working out this area. Try again, or move the pin slightly.",
@@ -910,16 +944,15 @@ def acc_run(_go, origin_v, mode, minutes, when_key, groups, view, options):
     shapes = []
     for k, ring in enumerate(reversed(rings)):
         opacity = 0.12 + 0.13 * k
-        for poly in access.polygon_rings(ring["polygon"]):
+        for poly in ring["leaflet"]:
             shapes.append(dl.Polygon(positions=poly, interactive=False, pathOptions={
-                "color": "#2563eb", "weight": 1, "opacity": 0.5, "fillColor": "#2563eb", "fillOpacity": opacity}))
-    pins = [dl.CircleMarker(center=[f["lat"], f["lon"]], radius=6, pathOptions={
-                "color": "#ffffff", "weight": 1.5, "fillColor": access.CAT_COLOR[f["category"]], "fillOpacity": 1},
-                children=dl.Tooltip(f"{f['name']} · {f['minutes']} min"))
+                "color": REACH_COLOR, "weight": 1, "opacity": 0.5, "fillColor": REACH_COLOR, "fillOpacity": opacity}))
+    pins = [dl.DivMarker(position=[f["lat"], f["lon"]], iconOptions=place_icon(f["category"]),
+                         children=dl.Tooltip(f"{f['name']} · {f['minutes']} min"))
             for f in found]
-    pins.append(dl.CircleMarker(center=list(origin), radius=9, interactive=False,
-                                pathOptions={"color": "#ffffff", "weight": 3, "fillColor": "#16a34a", "fillOpacity": 1},
-                                children=dl.Tooltip("Start", permanent=True, direction="right", className="pin-label")))
+    pins.append(dl.DivMarker(position=list(origin), iconOptions=START_ICON, interactive=False, zIndexOffset=1000,
+                             children=dl.Tooltip("Start", permanent=True, direction="right", offset=[12, -22],
+                                                 className="pin-label")))
     b = rings[-1]["polygon"].bounds  # lon/lat
     viewport = {"bounds": padded_bounds([b[1], b[3], origin[0]], [b[0], b[2], origin[1]]), "transition": "flyToBounds"}
     return _access_view(label, mode, minutes, when, groups or [], rings, found), shapes, pins, viewport

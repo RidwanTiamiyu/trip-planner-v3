@@ -21,6 +21,7 @@ from pathlib import Path
 import geopandas as gpd
 import jpype
 import jpype.imports
+import numpy as np
 import pandas as pd
 import shapely
 
@@ -177,8 +178,8 @@ class Engine:
     def reach(self, origin, ui_mode: str, departure: datetime, max_min: int, zoom: int = 10) -> dict:
         """Travel time from one point to every square of a map grid (R5's travel time surface, the same
         call r5r's isochrone() uses). zoom 10 = squares of about 120 m in Durham.
-        Returns {"zoom", "west", "north", "width", "height", "minutes"}: minutes is a row-major list,
-        with None where the square can't be reached within max_min."""
+        Returns {"zoom", "west", "north", "width", "height", "minutes"}: minutes is a (height, width)
+        uint8 array, 255 where the square can't be reached within max_min (max_min must be < 255)."""
         direct, transit, access, egress = MODES[ui_mode]
         if transit:
             direct = access  # within reach also means "just walk/bike there"
@@ -202,10 +203,11 @@ class Engine:
                 departure.strftime("%Y-%m-%d"), departure.strftime("%H:%M:%S"),
                 int(walk_cap), int(walk_cap), int(max_min), int(max_min), int(zoom))
             g = out[0]
-            raw = list(g.values[0])
+            raw = np.array(g.values[0], dtype=np.int32)  # Java int[] -> numpy in one copy
             grid = {"zoom": int(g.zoom), "west": int(g.west), "north": int(g.north),
                     "width": int(g.width), "height": int(g.height)}
-        grid["minutes"] = [v if 0 <= v <= max_min else None for v in raw]
+        ok = (raw >= 0) & (raw <= max_min)
+        grid["minutes"] = np.where(ok, raw, 255).astype(np.uint8).reshape(grid["height"], grid["width"])
         return grid
 
     @staticmethod

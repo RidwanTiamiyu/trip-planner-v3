@@ -112,3 +112,15 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ari
 .muted { color: var(--muted); }
 .swatch.wide { width: 18px; height: 10px; margin-right: 4px; }
 details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+
+/* light base map: OpenStreetMap tiles in grey so routes and reach areas stand out */
+.tiles-light { filter: grayscale(1) brightness(1.06) contrast(0.88); }
+/* 'What can I reach?' markers */
+.start-pin, .place-marker { background: none; border: none; }
+.start-pin svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .45)); }
+.place-icon { width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 2.5px solid;
+  display: flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
+.place-badge { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  box-sizing: border-box; border-radius: 50%; border: 2px solid; background: #fff; font-size: 12px; line-height: 1;
+  margin-right: 6px; flex: none; vertical-align: middle; }

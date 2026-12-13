@@ -41,9 +41,13 @@ Pick a spot (search or click the map), a way to get around (bus + walk, bus + bi
 (15-60 min). The map shades everywhere you can get to, in 15-minute rings, and lists the hospitals (with an ER), urgent
 care, grocery stores, pharmacies, schools, parks and libraries inside, nearest first.
 
-* One R5 *travel time surface* per request (`engine_r5r.reach`, the call behind r5r's `isochrone()`): minutes from the
-  spot to every ~120 m square of a map grid. The reach area is traced from that grid (`access.py`), and each place's
-  time is read from the square it sits in. About 0.4-1 s per request; times are the median over a 10-minute departure window.
+* One R5 *travel time surface* per spot and mode (`engine_r5r.reach`, the call behind r5r's `isochrone()`): minutes
+  from the spot to every ~120 m square of a map grid, always for the full hour. The reach rings (15/30/45/60 min) are
+  traced from that grid once (`access.py`), and each place's time is read from the square it sits in. A new spot takes
+  about 0.1-1 s (walk fastest, drive slowest); switching the minutes or place types after that is instant, and so is
+  switching the time for walk/bike/drive (no timetable involved). The last 48 answers are kept in memory.
+  Times are the median over a 10-minute departure window.
+* Map: the start is a dark pin; each place type has its own icon and colour.
 * Places: `data/places.csv`, pulled from the OSM extract by `scripts/extract_places.py` (rules in that file). Re-run it
   after an OSM refresh: `pip install osmium && python scripts/extract_places.py`.
 * Needs the r5r engine (the default).
@@ -71,6 +75,7 @@ Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engi
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |
 | `PHOTON_URL` | `https://photon.komoot.io/api/` | Address search ([Photon](https://github.com/komoot/photon), OpenStreetMap data; fair use, self-host if traffic grows) |
 | `MAP_TILES` | OpenStreetMap standard tiles | Leaflet tile URL template (no key; see the OSM tile policy) |
+| `CARTO_KEY` | (none) | Optional free [CARTO basemaps key](https://carto.com/basemaps/apikey/): the "Light map" becomes CARTO Positron instead of greyed OSM tiles. Put it in `.env`, never in git |
 | `WALK_SPEED_KMH` / `BIKE_SPEED_KMH` | `4.8` / `16` | Walking (3 mph) and cycling (10 mph) speeds |
 | `GAS_PRICE_PER_GALLON` / `CAR_MPG` | `3.50` / `25` | Drive cost estimate (gas only) |
 | `R5_SUBOPTIMAL_MINUTES` | `0` | Slack for R5's "nearly as good" bus paths; 0 is 2-4x faster and gave equal or better "fastest" answers in tests |
