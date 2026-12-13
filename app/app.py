@@ -32,6 +32,28 @@ except Exception:  # the planner still works without it, just without route name
     sched = None
 log.info("Network ready. DEM tiles: %s", [p.name for p in routing.DEM_PATHS])
 
+
+def _warm_up():
+    """Plan one hidden trip per mode right after startup, in the background. The first search after a
+    start pays a one-time ~1 s warm-up (Java compiling its hot code, first schedule and map lookups);
+    this way no visitor does. Durham Station -> NCCU, next weekday at 8 am."""
+    import time
+    t0 = time.time()
+    try:
+        dep = routing.local_now().replace(hour=8, minute=0) + timedelta(days=1)
+        while dep.weekday() >= 5:
+            dep += timedelta(days=1)
+        stops = [(35.996249, -78.905576), (35.970665, -78.894799)]
+        for mode in ("TRANSIT_WALK", "TRANSIT_BIKE", "WALK", "BICYCLE", "CAR"):
+            planner.plan(network, sched, stops, [mode], dep, "total_time")
+        log.info("Warm-up done in %.1f s", time.time() - t0)
+    except Exception:  # never let the warm-up take the app down
+        log.exception("Warm-up trip failed (the app still works)")
+
+
+if os.environ.get("WARM_UP", "1") != "0":
+    threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
+
 MIN_LON, MIN_LAT, MAX_LON, MAX_LAT = routing.BBOX
 CENTER = {"lat": 35.9940, "lon": -78.8986}
 COVER = [[MIN_LAT, MIN_LON], [MAX_LAT, MAX_LON]]
