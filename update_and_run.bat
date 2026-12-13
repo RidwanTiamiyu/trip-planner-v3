@@ -14,8 +14,8 @@ if /i not "%~1"=="__fromtemp" (
 )
 
 rem ---- settings ------------------------------------------------------------
-rem Conda environment to use if the repo has no .venv folder
-set "CONDA_ENV=trip_planner_env"
+rem Anaconda environment to run the app in (the one you use in Anaconda Prompt)
+set "CONDA_ENV=tripplanner"
 set "PORT=8050"
 
 set "SCRIPT_DIR=%~2"
@@ -64,29 +64,33 @@ echo.
 echo Now on branch %BRANCH%:
 git log -1 --format="   %%h  %%s  (%%cr)"
 
-rem ---- Python: Anaconda base, then the repo's .venv or the conda env -------
+rem ---- Python: your Anaconda environment (like opening Anaconda Prompt) ------
 set "CONDA_ROOT="
 for %%d in ("%USERPROFILE%\anaconda3" "%USERPROFILE%\miniconda3" "%LOCALAPPDATA%\anaconda3" "%ProgramData%\anaconda3" "%ProgramData%\miniconda3") do if not defined CONDA_ROOT if exist "%%~d\Scripts\activate.bat" set "CONDA_ROOT=%%~d"
-if defined CONDA_ROOT call "%CONDA_ROOT%\Scripts\activate.bat" "%CONDA_ROOT%"
-if exist ".venv\Scripts\activate.bat" goto :use_venv
-if not defined CONDA_ROOT goto :no_python
+if not defined CONDA_ROOT goto :try_venv
+if not exist "%CONDA_ROOT%\envs\%CONDA_ENV%\python.exe" goto :try_venv
 call "%CONDA_ROOT%\Scripts\activate.bat" %CONDA_ENV%
 if errorlevel 1 goto :no_python
-echo Python: conda env %CONDA_ENV%
+echo Python: Anaconda environment %CONDA_ENV%
 goto :python_ok
-:use_venv
+:try_venv
+rem fallback: a .venv in the repo, only if it really has the app's packages
+if not exist ".venv\Lib\site-packages\dash" goto :no_python
 call ".venv\Scripts\activate.bat"
 echo Python: .venv
 :python_ok
 
-rem ---- install packages only when requirements.txt changed -----------------
+rem ---- install packages only when something is missing or requirements.txt changed
 set "REQHASH="
-for /f "skip=1 delims=" %%h in ('certutil -hashfile requirements.txt SHA256 ^| findstr /v ":"') do if not defined REQHASH set "REQHASH=%%h"
+for /f "delims=" %%h in ('certutil -hashfile requirements.txt SHA256 ^| findstr /v ":"') do if not defined REQHASH set "REQHASH=%%h"
+if not defined REQHASH set "REQHASH=unknown"
 set "OLDHASH="
 if exist ".requirements.installed" set /p OLDHASH=<".requirements.installed"
+python -c "import importlib.util as u, sys; sys.exit(any(u.find_spec(m) is None for m in ['dash', 'dash_leaflet', 'geopandas', 'jpype', 'rasterio', 'shapely']))" || goto :install_packages
 if "%REQHASH%"=="%OLDHASH%" goto :packages_ok
+:install_packages
 echo.
-echo requirements.txt changed: checking Python packages, this can take a few minutes...
+echo Checking Python packages, this can take a few minutes the first time...
 python -m pip install -r requirements.txt
 if errorlevel 1 goto :fail
 > ".requirements.installed" echo %REQHASH%
@@ -124,8 +128,9 @@ echo Then run this again.
 pause
 exit /b 1
 :no_python
-echo Could not find Python: no .venv folder in the repo and no conda env named %CONDA_ENV%.
-echo Edit CONDA_ENV near the top of this file to your environment's name.
+echo Could not find the Anaconda environment %CONDA_ENV%.
+echo Open this file in Notepad and change CONDA_ENV near the top to your environment's name
+echo (Anaconda Prompt: conda env list shows the names).
 pause
 exit /b 1
 :fail
