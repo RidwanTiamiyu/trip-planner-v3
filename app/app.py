@@ -15,6 +15,7 @@ import dash_leaflet as dl
 from dash import ALL, Dash, Input, Output, State, ctx, dcc, html, no_update
 from dash.exceptions import PreventUpdate
 
+import access
 import geocode
 import planner
 import routing
@@ -46,6 +47,9 @@ def _warm_up():
         stops = [(35.996249, -78.905576), (35.970665, -78.894799)]
         for mode in ("TRANSIT_WALK", "TRANSIT_BIKE", "WALK", "BICYCLE", "CAR"):
             planner.plan(network, sched, stops, [mode], dep, "total_time")
+        if hasattr(network, "reach"):  # 'What can I reach?' tab: the first grid per mode takes a few seconds
+            for mode in ("WALK", "BICYCLE", "TRANSIT_WALK", "TRANSIT_BIKE", "CAR"):
+                network.reach(stops[0], mode, dep, 15, access.ZOOM)
         log.info("Warm-up done in %.1f s", time.time() - t0)
     except Exception:  # never let the warm-up take the app down
         log.exception("Warm-up trip failed (the app still works)")
@@ -102,8 +106,10 @@ def map_component():
                children=[
                    dl.TileLayer(url=TILE_URL, attribution=TILE_ATTR, maxZoom=19),
                    dl.Rectangle(bounds=COVER, fill=False, color="#94a3b8", weight=2, dashArray="6 6", interactive=False),
+                   dl.LayerGroup(id="reach-layer"),
                    dl.LayerGroup(id="route-layer"),
                    dl.LayerGroup(id="pin-layer"),
+                   dl.LayerGroup(id="acc-pin-layer"),
                ]),
         html.Div(id="legend", className="legend"),
     ])
@@ -167,6 +173,44 @@ def subtitle():
             f"(the outlined box on the map).{feed}")
 
 
+ACC_MODES = [("TRANSIT_WALK", "Bus + walk"), ("TRANSIT_BIKE", "Bus + bike"), ("WALK", "Walk"), ("BICYCLE", "Bike"),
+             ("CAR", "Drive")]
+ACC_MODE_WORDS = {"TRANSIT_WALK": "bus + walking", "TRANSIT_BIKE": "bus + biking", "WALK": "walking", "BICYCLE": "bike",
+                  "CAR": "car"}
+ACC_WHEN = [("weekday_am", "Weekday 8 AM"), ("saturday", "Saturday noon"), ("now", "Leave now")]
+
+
+def access_panel():
+    return [
+        html.Section(className="panel controls", children=[
+            html.Label("From", className="lbl"),
+            dcc.Dropdown(id="acc-from", options=[], value=None, searchable=True, clearable=True,
+                         placeholder="Search a place or address, or click the map", className="stop-dd"),
+            html.Div(id="acc-msg", className="msg"),
+            html.Label("Get around by", className="lbl"),
+            dcc.RadioItems(id="acc-mode", value="TRANSIT_WALK", className="radios",
+                           options=[{"label": lbl, "value": m} for m, lbl in ACC_MODES]),
+            html.Label("Within", className="lbl"),
+            dcc.RadioItems(id="acc-minutes", value=30, className="radios",
+                           options=[{"label": f"{m} min", "value": m} for m in (15, 30, 45, 60)]),
+            html.Label("When (matters for buses)", className="lbl"),
+            dcc.RadioItems(id="acc-when", value="weekday_am", className="radios",
+                           options=[{"label": lbl, "value": v} for v, lbl in ACC_WHEN]),
+            html.Label("Show", className="lbl"),
+            dcc.Checklist(id="acc-groups", value=["health", "grocery", "pharmacy"], className="radios",
+                          options=[{"label": lbl, "value": g} for g, lbl, _ in access.GROUPS]),
+            html.Div(className="actions", children=[
+                html.Button("Show what I can reach", id="acc-go", n_clicks=0, className="btn primary")]),
+        ]),
+        html.Section(className="panel results", children=[
+            dcc.Loading(type="circle", delay_show=700, overlay_style={"visibility": "visible", "opacity": 0.55},
+                        children=html.Div(id="acc-results", className="results-body", children=html.P(
+                            "Pick a starting point (search or click the map) to see everywhere you can get to, "
+                            "and the hospitals, grocery stores and other places inside that area.", className="hint"))),
+        ]),
+    ]
+
+
 def serve_layout():
     today = routing.local_now().date()
     return html.Div(className="page", children=[
@@ -183,11 +227,18 @@ def serve_layout():
         dcc.Store(id="render-key"),
         dcc.Store(id="map-key"),
         dcc.Interval(id="poll", interval=700, disabled=True),
+        dcc.Store(id="view", data="trip"),
         html.Header(className="header", children=[
             html.H1("Durham, NC Multimodal Trip Planner"),
             html.P(subtitle(), className="sub")]),
         html.Div(className="main", children=[
           html.Div(className="left-col", children=[
+            html.Div(className="tabs", children=[
+                html.Button("Plan a trip", id="tab-trip", n_clicks=0, className="mode-btn active"),
+                html.Button("What can I reach?", id="tab-access", n_clicks=0, className="mode-btn"),
+            ]),
+            html.Div(id="access-view", style={"display": "none"}, children=access_panel()),
+            html.Div(id="trip-view", children=[
             html.Section(className="panel controls", children=[
                 *[slot(i) for i in range(MAX_STOPS)],
                 html.Button("+ Add a stop", id="add-stop", n_clicks=0, className="link-btn"),
@@ -234,6 +285,7 @@ def serve_layout():
                             children=[dcc.Store(id="result"), html.Div(id="results", className="results-body", children=html.P(
                     "Pick a start and a destination, then press Plan trip.", className="hint"))]),
             ]),
+            ]),
           ]),
           html.Div(className="right-col", children=[map_component()]),
         ]),
@@ -257,7 +309,8 @@ STOP_IDS = [f"stop-{i}" for i in range(MAX_STOPS)]
     [Input("map", "clickData")] + [Input(s, "search_value") for s in STOP_IDS]
     + [Input("add-stop", "n_clicks")] + [Input(f"remove-{i}", "n_clicks") for i in range(2, MAX_STOPS)]
     + [Input("start-over", "n_clicks")],
-    [State(s, "value") for s in STOP_IDS] + [State(s, "options") for s in STOP_IDS] + [State("n-stops", "data")],
+    [State(s, "value") for s in STOP_IDS] + [State(s, "options") for s in STOP_IDS] + [State("n-stops", "data"),
+                                                                                       State("view", "data")],
     prevent_initial_call=True,
 )
 def stops_cb(click, *args):
@@ -309,6 +362,8 @@ def stops_cb(click, *args):
         return out(opts, vals, n - 1, "")
 
     if trig == "map" and click:
+        if args[-1] == "access":
+            raise PreventUpdate  # the reach tab handles map clicks while it is open
         ll = click.get("latlng")
         lat, lon = (ll["lat"], ll["lng"]) if isinstance(ll, dict) else (ll[0], ll[1])
         if not routing.in_coverage(lat, lon):
@@ -579,11 +634,14 @@ def results_cb(result, selected, _tick, weight, last_key):
 @app.callback(Output("route-layer", "children"), Output("pin-layer", "children"), Output("legend", "children"),
               Output("map", "viewport"), Output("map-key", "data"),
               [Input(s, "value") for s in STOP_IDS] + [Input("result", "data"), Input("selected-plan", "data"),
-                                                       Input("n-stops", "data"), Input("poll", "n_intervals")],
+                                                       Input("n-stops", "data"), Input("poll", "n_intervals"),
+                                                       Input("view", "data")],
               State("map-key", "data"))
 def map_cb(*args):
     values = args[:MAX_STOPS]
-    result, selected, n, _tick, last_key = args[MAX_STOPS:MAX_STOPS + 5]
+    result, selected, n, _tick, view, last_key = args[MAX_STOPS:MAX_STOPS + 6]
+    if view == "access":
+        return [], [], [], no_update, None
     n = n or 2
     points = [parse_value(v) for v in values[:n] if v and v != "none"]
     plan = None
@@ -626,7 +684,7 @@ def map_cb(*args):
 
     trig = ctx.triggered_id
     viewport = no_update
-    if lines and trig in ("result", "poll", "selected-plan"):
+    if lines and trig in ("result", "poll", "selected-plan", "view"):
         viewport = {"bounds": padded_bounds(lats + [p[0] for p in points], lons + [p[1] for p in points]),
                     "transition": "flyToBounds"}
     elif trig is None:
@@ -736,6 +794,135 @@ def use_next(n_clicks, suggest, recalc):
         raise PreventUpdate
     t = datetime.fromisoformat(suggest)
     return "future", t.date().isoformat(), t.hour, t.minute, (recalc or 0) + 1
+
+
+# ---------------------------------------------------------------- 'What can I reach?' tab
+@app.callback(Output("view", "data"), Output("tab-trip", "className"), Output("tab-access", "className"),
+              Output("trip-view", "style"), Output("access-view", "style"),
+              Input("tab-trip", "n_clicks"), Input("tab-access", "n_clicks"), prevent_initial_call=True)
+def switch_view(_a, _b):
+    access_on = ctx.triggered_id == "tab-access"
+    return ("access" if access_on else "trip", "mode-btn" if access_on else "mode-btn active",
+            "mode-btn active" if access_on else "mode-btn", {"display": "none"} if access_on else {},
+            {} if access_on else {"display": "none"})
+
+
+@app.callback(Output("acc-from", "options"), Output("acc-from", "value"), Output("acc-msg", "children"),
+              Input("map", "clickData"), Input("acc-from", "search_value"),
+              State("view", "data"), State("acc-from", "value"), State("acc-from", "options"), prevent_initial_call=True)
+def acc_from_cb(click, search, view, value, options):
+    """Starting point for the reach tab: typed search, 'lat, lon', or a click on the map."""
+    if ctx.triggered_id == "map":
+        if view != "access" or not click:
+            raise PreventUpdate
+        ll = click.get("latlng")
+        lat, lon = (ll["lat"], ll["lng"]) if isinstance(ll, dict) else (ll[0], ll[1])
+        if not routing.in_coverage(lat, lon):
+            return no_update, no_update, "That spot is outside the area this planner covers. Pick a point inside the outlined box."
+        v = to_value(lat, lon)
+        return [{"label": geocode.reverse(lat, lon) or f"Pin at {lat:.5f}, {lon:.5f}", "value": v}], v, ""
+    q = search or ""
+    if not q.strip():
+        raise PreventUpdate
+    current = [o for o in (options or []) if o["value"] == value]
+    m = COORD_RE.match(q)
+    if m:
+        lat, lon = float(m.group(1)), float(m.group(2))
+        found = [{"label": f"{lat:.5f}, {lon:.5f}", "value": to_value(lat, lon), "search": q}]
+    else:
+        found = [{"label": r["label"], "value": to_value(r["lat"], r["lon"]), "search": f"{q} {r['label']}"}
+                 for r in geocode.search(q, routing.BBOX, (CENTER["lat"], CENTER["lon"]))]
+        if not found and len(q.strip()) >= 3:
+            found = [{"label": f"No matches in the Durham area for “{q}”", "value": "none", "disabled": True, "search": q}]
+    return current + [o for o in found if o["value"] not in {c["value"] for c in current}], no_update, no_update
+
+
+def _access_view(origin_label, mode, minutes, when, groups, rings, found):
+    """Results panel for the reach tab."""
+    by_cat: dict = {}
+    for f in found:
+        by_cat.setdefault(f["category"], []).append(f)
+    area = access.sq_miles(rings[-1]["polygon"]) if rings else 0.0
+    when_txt = f"{planner.fmt_date(when, weekday=True)} at {planner.fmt_clock(when)}"
+    children = [
+        html.H3(f"Within {minutes} min by {ACC_MODE_WORDS[mode]}", className="plan-head"),
+        html.P(f"From {origin_label}. Leaving {when_txt}. You can reach about {area:.1f} sq mi.", className="hint"),
+    ]
+    for g, label, cats in access.GROUPS:
+        if g not in groups:
+            continue
+        items = [f for c in cats for f in by_cat.get(c, [])]
+        items.sort(key=lambda f: (f["minutes"], f["name"]))
+        dots = [html.Span(className="dot", style={"background": access.CAT_COLOR[c]}) for c in cats]
+        if not items:
+            children.append(html.Div(className="acc-group", children=[
+                html.H4([*dots, f"{label}: none within {minutes} min"])]))
+            continue
+        first = items[0]
+        rows = [html.Li([html.Span(className="dot", style={"background": access.CAT_COLOR[f["category"]]}),
+                         f"{f['name']}", html.Span(f" · {f['minutes']} min", className="muted"),
+                         html.Span(f" · {access.CAT_LABEL[f['category']]}", className="muted") if len(cats) > 1 else None])
+                for f in items[:25]]
+        more = f" (nearest 25 shown)" if len(items) > 25 else ""
+        children.append(html.Div(className="acc-group", children=[
+            html.H4([*dots, f"{label}: {len(items)}"]),
+            html.P(f"Nearest: {first['name']}, about {first['minutes']} min", className="acc-nearest"),
+            html.Details([html.Summary(f"Show all{more}"), html.Ul(rows, className="acc-list")]),
+        ]))
+    shades = [html.Span(className="swatch wide", style={"background": "#2563eb", "opacity": op}) for op in (0.55, 0.3)]
+    children.append(html.P([*shades, f" Shaded area: where you can get within {minutes} min; darker = closer "
+                            f"(rings every {access.BAND_STEP} min)."], className="hint"))
+    children.append(html.P("Times are typical, not best-case: the middle value over a 10-minute departure window, read "
+                           "from ~120 m squares, so allow a couple of minutes either way. Places come from OpenStreetMap "
+                           "and can be missing or out of date.", className="hint small"))
+    return children
+
+
+@app.callback(Output("acc-results", "children"), Output("reach-layer", "children"), Output("acc-pin-layer", "children"),
+              Output("map", "viewport", allow_duplicate=True),
+              Input("acc-go", "n_clicks"), Input("acc-from", "value"), Input("acc-mode", "value"),
+              Input("acc-minutes", "value"), Input("acc-when", "value"), Input("acc-groups", "value"),
+              Input("view", "data"), State("acc-from", "options"), prevent_initial_call=True)
+def acc_run(_go, origin_v, mode, minutes, when_key, groups, view, options):
+    if view != "access":
+        return no_update, [], [], no_update  # hide the reach area on the trip tab
+    if not origin_v or origin_v == "none":
+        return (html.P("Pick a starting point: search above or click the map.", className="hint"), [], [], no_update)
+    if not hasattr(network, "reach"):
+        return (html.Div("This tab needs the r5r routing engine (ROUTING_ENGINE=r5r).", className="notice error"),
+                [], [], no_update)
+    origin = parse_value(origin_v)
+    label = next((o["label"] for o in (options or []) if o["value"] == origin_v), "your pin")
+    when = access.departure_for(when_key)
+    minutes = int(minutes or 30)
+    try:
+        grid = access.reach(network, origin, mode, when, minutes)
+        rings = access.bands(grid, minutes)
+        found = access.places_within(grid, minutes, groups or [])
+    except Exception:
+        log.exception("Reach failed for %s %s", origin, mode)
+        return (html.Div("Something went wrong working out this area. Try again, or move the pin slightly.",
+                         className="notice error"), [], [], no_update)
+    if not rings:
+        return (html.Div("Nothing is reachable from here in that time. Try moving the pin onto a street.",
+                         className="notice warn"), [], [], no_update)
+    # outer ring first, so the darker (closer) rings draw on top
+    shapes = []
+    for k, ring in enumerate(reversed(rings)):
+        opacity = 0.12 + 0.13 * k
+        for poly in access.polygon_rings(ring["polygon"]):
+            shapes.append(dl.Polygon(positions=poly, interactive=False, pathOptions={
+                "color": "#2563eb", "weight": 1, "opacity": 0.5, "fillColor": "#2563eb", "fillOpacity": opacity}))
+    pins = [dl.CircleMarker(center=[f["lat"], f["lon"]], radius=6, pathOptions={
+                "color": "#ffffff", "weight": 1.5, "fillColor": access.CAT_COLOR[f["category"]], "fillOpacity": 1},
+                children=dl.Tooltip(f"{f['name']} · {f['minutes']} min"))
+            for f in found]
+    pins.append(dl.CircleMarker(center=list(origin), radius=9, interactive=False,
+                                pathOptions={"color": "#ffffff", "weight": 3, "fillColor": "#16a34a", "fillOpacity": 1},
+                                children=dl.Tooltip("Start", permanent=True, direction="right", className="pin-label")))
+    b = rings[-1]["polygon"].bounds  # lon/lat
+    viewport = {"bounds": padded_bounds([b[1], b[3], origin[0]], [b[0], b[2], origin[1]]), "transition": "flyToBounds"}
+    return _access_view(label, mode, minutes, when, groups or [], rings, found), shapes, pins, viewport
 
 
 if __name__ == "__main__":

@@ -35,6 +35,19 @@ files it stops instead of overwriting them.
 
 First start builds the R5 transport network (about 30 s for Durham; cached afterwards in `data/r5r/`).
 
+## What can I reach? (Access tab)
+
+Pick a spot (search or click the map), a way to get around (bus + walk, bus + bike, walk, bike, drive) and a time limit
+(15-60 min). The map shades everywhere you can get to, in 15-minute rings, and lists the hospitals (with an ER), urgent
+care, grocery stores, pharmacies, schools, parks and libraries inside, nearest first.
+
+* One R5 *travel time surface* per request (`engine_r5r.reach`, the call behind r5r's `isochrone()`): minutes from the
+  spot to every ~120 m square of a map grid. The reach area is traced from that grid (`access.py`), and each place's
+  time is read from the square it sits in. About 0.4-1 s per request; times are the median over a 10-minute departure window.
+* Places: `data/places.csv`, pulled from the OSM extract by `scripts/extract_places.py` (rules in that file). Re-run it
+  after an OSM refresh: `pip install osmium && python scripts/extract_places.py`.
+* Needs the r5r engine (the default).
+
 ## Routing engines
 
 | `ROUTING_ENGINE` | What runs | Notes |

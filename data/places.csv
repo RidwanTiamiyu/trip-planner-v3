@@ -1,0 +1,547 @@
+category,name,lat,lon
+grocery,ALDI,35.935286,-79.025936
+grocery,ALDI,35.900519,-78.960124
+grocery,ALDI,35.824026,-78.900813
+grocery,Aldi,35.802886,-78.786263
+grocery,Aldi,36.055431,-79.079217
+grocery,Apna Bazaar,35.821664,-78.849838
+grocery,Compare Foods,35.984906,-78.909839
+grocery,Durham Co-op Market,35.996513,-78.916704
+grocery,Family Fare,35.962116,-79.034398
+grocery,Food Lion,35.920958,-78.956168
+grocery,Food Lion,35.920303,-78.81116
+grocery,Food Lion,35.867814,-78.717737
+grocery,Food Lion,35.907067,-79.088855
+grocery,Food Lion,35.974355,-78.793093
+grocery,Food Lion,36.058308,-78.92806
+grocery,Food Lion,35.987802,-78.927656
+grocery,Food Lion,35.917143,-79.097096
+grocery,Food Lion,35.800659,-78.768813
+grocery,Food Lion,35.804458,-78.811751
+grocery,Food Lion,36.076266,-78.911256
+grocery,Food Lion,35.98931,-78.859584
+grocery,Food Lion,35.962242,-79.054749
+grocery,Food Lion,35.898872,-78.898801
+grocery,Food Lion,35.89612,-78.725226
+grocery,Food Lion,35.905241,-78.702917
+grocery,Food Lion,35.936896,-79.02213
+grocery,Food Lion,36.083394,-79.079706
+grocery,Food Lion,36.036415,-78.891116
+grocery,Food Lion,36.145402,-78.724498
+grocery,Food Lion,36.014213,-78.934005
+grocery,Food Lion,36.031943,-78.979227
+grocery,Food Lion,35.852384,-79.025682
+grocery,Food Lion,35.822308,-78.849299
+grocery,Food Lion,35.812619,-79.088372
+grocery,Fresh International Market,35.899563,-78.792143
+grocery,Grocery,35.987898,-78.900469
+grocery,Halgo European Deli,35.901874,-78.889255
+grocery,Harris Teeter,36.018857,-78.948576
+grocery,Harris Teeter,35.917798,-78.95844
+grocery,Harris Teeter,35.825653,-78.707223
+grocery,Harris Teeter,35.912353,-79.070958
+grocery,Harris Teeter,35.821109,-78.900744
+grocery,Harris Teeter,35.84374,-78.887753
+grocery,Harris Teeter,35.83097,-79.086579
+grocery,Harris Teeter,35.909078,-78.725718
+grocery,Harris Teeter,35.929444,-79.026322
+grocery,Harris Teeter,35.919177,-78.788023
+grocery,Harris Teeter,35.912632,-78.936337
+grocery,Harris Teeter,35.959881,-78.959188
+grocery,Harris Teeter,35.968375,-79.058622
+grocery,Harris Teeter,36.029766,-78.920475
+grocery,Harris Teeter,36.056305,-78.930831
+grocery,Harris Teeter,36.009799,-78.924183
+grocery,Harris Teeter,36.069276,-78.906434
+grocery,Harris Teeter,35.80548,-78.780447
+grocery,Jose Jr. Mexican Store,35.911326,-79.062786
+grocery,Kadhambam Spices,35.817418,-78.845868
+grocery,Li Ming's Global Mart,35.966235,-78.962968
+grocery,Lidl,35.805213,-78.783923
+grocery,Lowes Foods,35.909905,-78.785956
+grocery,Lowes Foods,35.844819,-79.089337
+grocery,Lowes Foods,35.808703,-78.896565
+grocery,Mariakakis Fine Food & Wine,35.934571,-79.024217
+grocery,Mikyin’s Asian Market,35.916788,-79.096648
+grocery,Publix,35.825183,-78.90321
+grocery,Publix,35.905599,-78.727301
+grocery,Publix,35.941576,-78.853357
+grocery,Red White Grocery,36.01991,-78.889515
+grocery,Sabzi Mandi,35.865111,-78.84727
+grocery,Spice Bazaar,35.968029,-78.95992
+grocery,Spices Hut Indian Groceries,35.8061,-78.810865
+grocery,Sprouts Farmers Market,35.910056,-78.938411
+grocery,Super Compare Foods,36.018277,-78.88629
+grocery,Suvidha Indo-Pak Groceries,35.833722,-78.855639
+grocery,Tar Heels Termite Removal,35.914268,-79.054822
+grocery,The Fresh Market,35.907758,-79.026049
+grocery,The Fresh Market,35.962646,-78.958395
+grocery,Trader Joe's,35.936679,-79.024397
+grocery,Trader Joe's,35.809507,-78.81764
+grocery,Walmart Neighborhood Market,35.801793,-78.785426
+grocery,Walmart Neighborhood Market,35.818082,-78.845032
+grocery,Walmart Supercenter,35.912279,-78.77781
+grocery,Walmart Supercenter,35.955035,-78.999062
+grocery,Walmart Supercenter,35.867358,-78.846106
+grocery,Walmart Supercenter,35.858663,-79.081547
+grocery,Walmart Supercenter,36.056062,-79.085869
+grocery,Walmart Supercenter,36.028232,-78.843828
+grocery,Weaver Street Market,35.880133,-79.066023
+grocery,Weaver Street Market,36.073462,-79.09979
+grocery,Weaver Street Market,35.911148,-79.071364
+grocery,Wegmans,35.828776,-78.850257
+grocery,Wegmans,35.944969,-79.008585
+grocery,Whole Foods Market,36.007099,-78.920556
+grocery,Whole Foods Market,35.93464,-79.028054
+grocery,Whole Foods Market,35.833654,-78.882672
+grocery,Wiley's Workshop on Wheels,35.914093,-79.054603
+grocery,ktown market,35.860669,-78.71217
+hospital,Duke Regional Hospital,36.036437,-78.899654
+hospital,Duke University Hospital,36.007021,-78.937348
+hospital,UNC Hospitals Hillsborough Campus,36.036919,-79.090976
+hospital,UNC Medical Center,35.905028,-79.050642
+library,Bostock Library,36.002964,-78.938293
+library,Braggtown Branch Durham County Public Library,36.037533,-78.871789
+library,Carrboro Branch of Orange County Public Library,35.909397,-79.071794
+library,Carrboro Cybrary,35.910562,-79.072025
+library,Chapel Hill Public Library,35.932099,-79.03575
+library,DTCC Library,35.974725,-78.881636
+library,Durham County Library - Main Library,35.994905,-78.896654
+library,Durham County Library - North Regional Library,36.087588,-78.914457
+library,Durham Tech Library,36.04111,-79.092697
+library,East Regional Branch Library,35.978594,-78.809577
+library,Entrance/Exit,35.911122,-79.047399
+library,Garden Library,35.899527,-79.032573
+library,Hanes Art Center Library,35.91233,-79.054643
+library,Health Science Library,35.905695,-79.052898
+library,House Undergraduate Library,35.909768,-79.049045
+library,Information & Library Science Library,35.911292,-79.049247
+library,James E. Shepard Library,35.974233,-78.898856
+library,Leesville Community Library,35.885385,-78.715201
+library,Lilly Library,36.007642,-78.915348
+library,Louis Round Wilson Library,35.90944,-79.049709
+library,Medical Center Library,36.005776,-78.937784
+library,Morrisville Community Library,35.824728,-78.833305
+library,Perkins Library,36.002266,-78.938631
+library,Rubenstein Library,36.001804,-78.938685
+library,South Branch Library,36.142195,-78.722336
+library,"South Regional Branch, Durham County Public Library",35.902399,-78.88829
+library,Southwest Branch Durham County Public Library,35.958647,-78.95454
+library,Stanford L Warren Branch Library,35.982565,-78.898634
+library,Walter Royal Davis Library,35.910957,-79.047906
+library,West Popular Lending Library,35.857469,-78.71175
+library,West Regional Library,35.814659,-78.864634
+park,286 Property,35.847981,-78.780772
+park,American Village Park,36.023486,-78.972492
+park,Audubon Lake Dog Park,35.907743,-78.948115
+park,Ayr Mount,36.078046,-79.083894
+park,Battery Hill Park,35.821798,-78.861449
+park,Battle Park,35.913344,-79.043693
+park,Bay Hargrove Park,36.004759,-78.896646
+park,Bel Arbor Neighborhood Park,35.919076,-79.086764
+park,Belmont Lake,36.009944,-78.947447
+park,Belmont Park,36.027139,-78.92782
+park,Bethesda Park,35.944058,-78.846753
+park,Birchwood Park,35.980393,-78.84276
+park,Black Wall Street Gardens,35.995395,-78.900671
+park,Blackwood Farm Park,36.017244,-79.080597
+park,Bluff Waterfowl Impoundment,36.119153,-78.811048
+park,Booker Creek Basin Park,35.933838,-79.025857
+park,Brier Creek Park,35.900516,-78.806752
+park,Brightwood Trails Community Area,35.963007,-78.804479
+park,Bryan Lawn,36.017636,-78.921873
+park,Burch Avenue Park,35.998554,-78.915901
+park,Burlington Park,35.933373,-79.007345
+park,Burton Park,35.977374,-78.887634
+park,Burton Park,35.97599,-78.889828
+park,C R Wood Park,35.972752,-78.861442
+park,C. M. Herndon Park,35.876997,-78.935813
+park,Campus Hills Park,35.961456,-78.890582
+park,Capital Park,35.819144,-78.860408
+park,Carpenter Fire Station Road Park,35.822433,-78.883144
+park,Carpenter Park,35.822806,-78.863227
+park,Carroll Street Park,35.993073,-78.915442
+park,Cary Tennis Park,35.80447,-78.862618
+park,Cates Creek Park,36.051146,-79.093241
+park,Cedar Falls Park,35.95737,-79.033184
+park,Cedar Fork District Park,35.824062,-78.820227
+park,Central Park,36.000797,-78.902067
+park,Chapel Hill Memorial Cemetery,35.942674,-79.013866
+park,Chapel Hill Road Park,35.945474,-78.978117
+park,Charles Herman Wilson Park,35.919726,-79.075702
+park,Christie Park,35.83218,-79.094461
+park,Church Street Park,35.844987,-78.844219
+park,Community Center Park,35.926421,-79.032794
+park,Cook Road Park,35.95265,-78.912889
+park,Cornwallis Road Park,35.978692,-78.952556
+park,Crabtree Creek Mitigation Project,35.835476,-78.795419
+park,Crabtree Creek Nature Park,35.821354,-78.82038
+park,Crest Street Park,36.012324,-78.937647
+park,Della Street Park,35.944598,-79.090072
+park,Diamond View Park,35.993516,-78.903334
+park,Diavolo at New Hope Disc Golf,35.81364,-78.930294
+park,Dog Park,35.948825,-78.978463
+park,Drew/Granby Park,36.001356,-78.882397
+park,Duke Park,36.013999,-78.892683
+park,Duke Reclamation Pond,36.003233,-78.948605
+park,East Durham Park,35.984211,-78.872112
+park,East End Park,35.997095,-78.884864
+park,Edgemont Park,35.987726,-78.89196
+park,Elmira Park,35.963157,-78.903161
+park,Emily Braswell Perry Park,35.917026,-79.031744
+park,Eno River State Park,36.07493,-79.017218
+park,Ephesus Park,35.93397,-79.013853
+park,First Flight Venture Center,35.902521,-78.85925
+park,Forest Hills Park,35.981308,-78.911603
+park,Forest Hills Park,35.981053,-78.916475
+park,Forest Hills Park,35.977146,-78.91268
+park,Future Kit Creek Park,35.851282,-78.897001
+park,Garret Rd park old,35.922879,-78.96041
+park,Garrett Road Park,35.922515,-78.959667
+park,George Watts Playground,36.007982,-78.909708
+park,Glendale Heights Park,36.02692,-78.902986
+park,Grant Park,35.981086,-78.895021
+park,Grant Park,35.978283,-78.895909
+park,Grant Street,35.980187,-78.89495
+park,Green Hope Elementary Park,35.805262,-78.860104
+park,Greendale Park,35.921984,-79.030923
+park,Hargraves Park,35.91323,-79.063451
+park,Harrington Quad,36.003614,-78.940179
+park,Henry Baldwin Park,35.914724,-79.068118
+park,Highgrove Park,35.887838,-79.06909
+park,Hillsborough Art and Graffiti Park,36.049092,-79.093893
+park,Hillsborough Skate Spot,36.049267,-79.094019
+park,Hillside Park,35.980821,-78.902034
+park,Historic Occoneechee Speedway,36.073421,-79.081409
+park,Holly Grove Campground,36.166428,-78.859252
+park,Holt School Road Park,36.056382,-78.904923
+park,Homestead Park,35.954749,-79.062609
+park,Hyde Park,35.803675,-78.775971
+park,Indian Creek Greenway,35.823885,-78.833472
+park,Indian Creek Greenway,35.822055,-78.829661
+park,Indian Creek Park,35.821857,-78.829412
+park,Indian Trail Park,36.023391,-78.928923
+park,Inside Wade North Pocket Park,35.810028,-78.735978
+park,Inside Wade South Pocket Park,35.808552,-78.736129
+park,Inside Wade Van Page Park,35.809262,-78.736054
+park,James M. Johnston Nature Preserve,36.072464,-79.07239
+park,Jamestowne Park,35.819748,-78.854392
+park,Jones Park,35.89695,-79.054832
+park,Knapp of Reeds Waterfowl Impoundment,36.134438,-78.800194
+park,LSRC Quad,36.004581,-78.94085
+park,Lake Crabtree County Park,35.842592,-78.795463
+park,Lake Lynn Trail,35.882763,-78.705697
+park,Lake Michie - Duke University Rowing,36.166051,-78.852855
+park,Lake Michie Boating Area,36.17078,-78.853949
+park,Lake Michie Overlook Park,36.174028,-78.860667
+park,Lake Michie Recreation Area,36.175425,-78.868027
+park,Lake Rogers Recreation Area,36.129309,-78.703775
+park,Lakeview Park,36.039085,-78.877682
+park,Latta Park,36.07972,-78.929706
+park,Leesville Community Park,35.885126,-78.714345
+park,Leesville Park,35.88471,-78.715431
+park,Leigh Farm,35.923669,-78.983459
+park,Little River Park,36.168582,-78.959925
+park,Little River Waterfowl Impoundment,36.085551,-78.851989
+park,Long Meadow Park,35.995133,-78.885349
+park,Long Meadow Park,35.993522,-78.88366
+park,Luther Green Park,35.850582,-78.841453
+park,Lyon Park,35.987992,-78.91827
+park,Lyon Park,35.985397,-78.919116
+park,Maplewood Park,35.993827,-78.921896
+park,Marq at Weston Courtyard and Meeting Area,35.815412,-78.819713
+park,Martin Luther King Jr. Park,35.926077,-79.090222
+park,McCorkle Place,35.913239,-79.051914
+park,McCrimmon Park,35.827243,-78.899731
+park,Medical Center Garden,36.005258,-78.937832
+park,Memorial Grove,35.911292,-79.042562
+park,Merrick-Moore Park,36.001598,-78.856624
+park,Merritt's Pasture,35.8918,-79.053666
+park,Milan Woods Park,36.009419,-78.852412
+park,Mills School Park,35.815943,-78.897701
+park,Morreene Road Park,36.00723,-78.955732
+park,Morris Green Park,35.999949,-78.904041
+park,Morrisville Community Park,35.815221,-78.840905
+park,Morrisville Dog Park,35.820819,-78.827151
+park,Mullis Park,35.823211,-78.8614
+park,New Hope Church Road Traihead Park,35.81748,-78.926757
+park,North Cary Park,35.82126,-78.787277
+park,North Forest Hills Park,35.952227,-79.049894
+park,Northeast District Park,35.81063,-79.034232
+park,Northgate Park,36.023508,-78.89918
+park,Northgate Park,36.02052,-78.895775
+park,Northwest Park,35.842246,-78.873971
+park,Oakwood Park,35.994857,-78.893901
+park,Oakwood Park,35.910505,-79.022196
+park,Observation Park,35.883323,-78.784235
+park,Occaneechi Village Replica Site,36.072377,-79.097803
+park,Old Farm Road Park,36.076207,-78.896931
+park,Old North Durham Park,36.004595,-78.899693
+park,Old West Durham Garden,36.011621,-78.929784
+park,Orchard Park,35.988049,-78.909928
+park,Oval Drive Park,36.016933,-78.927986
+park,Parker Community Park,35.906987,-79.044282
+park,Patterson Road Waterfowl Impoundment,35.999167,-78.791999
+park,Penny's Bend Nature Preserve,36.07078,-78.868266
+park,Piney Wood Park,35.915296,-78.922166
+park,Polk Place,35.910492,-79.050325
+park,Ponse Park,35.92558,-78.745
+park,Pritchard Park,35.932237,-79.03539
+park,Private Dog Park,35.901582,-79.065351
+park,Putman quad,36.003961,-78.942095
+park,RTP Mountain Bike Trails,35.846455,-78.876387
+park,Red Maple Park,36.032799,-78.875738
+park,Research Triangle State Park,35.865426,-78.881674
+park,River Forest Park,36.076184,-78.88822
+park,River Park,36.073012,-79.09835
+park,Robert V. Godbold Park,35.800495,-78.791264
+park,Robert V. Godbold Park,35.802667,-78.789399
+park,Rock Quarry Park,36.031532,-78.902186
+park,Rockwood Park,35.973155,-78.922341
+park,Rocky Creek Park,36.002674,-78.889854
+park,Ruritan Park,35.823486,-78.82616
+park,Sandy Creek Park,35.968924,-78.96786
+park,Sarah P. Duke Gardens,36.002425,-78.932812
+park,Shady Oaks Park,35.968332,-78.899835
+park,Sherwood Park,36.000391,-78.872022
+park,Silent Sam former location,35.914037,-79.05237
+park,Small Courtyard,35.920015,-79.052918
+park,Solite Park,35.936172,-78.91028
+park,Southern Boundaries Park,35.956072,-78.926484
+park,Southern Community Park,35.872156,-79.068959
+park,Springdale Area Recreation Club,35.89623,-78.723205
+park,Spruce Pine Lodge,36.174487,-78.865556
+park,Stonewater Clubhouse Playground,35.845372,-78.90535
+park,Strickland Road Park,35.909791,-78.714749
+park,Sunbeam Park,35.865978,-78.705252
+park,Sunscape Dog park,35.866968,-78.707251
+park,Sweetbrier Park,35.954737,-78.778113
+park,Sykes Street Playground,35.915182,-79.06544
+park,The Commons,35.911133,-79.083069
+park,The Gregory Community Park,35.804179,-78.775953
+park,Trinity Park,36.005223,-78.910725
+park,Turkey Creek Greenway,35.867067,-78.730507
+park,Twin Lakes Park,35.998084,-78.839817
+park,Umstead Park,35.922277,-79.062162
+park,Umstead Park,35.919908,-79.06337
+park,Umstead State Park,35.833252,-78.760453
+park,Unity Village Park,35.965361,-78.885316
+park,Valley Springs Park,36.053965,-78.961032
+park,Veterans Freedom Park,35.820475,-78.772717
+park,Wade Park,35.807369,-78.729806
+park,Walltown Park,36.01836,-78.914146
+park,Water Tower Neighborhood Park,35.918687,-78.744088
+park,Watts Lawns,36.018223,-78.919643
+park,Weaver Street Park,35.964971,-78.914387
+park,Weldon Ridge Common Area,35.810021,-78.918387
+park,West Point on the Eno,36.07094,-78.921736
+park,Westover Park,36.025444,-78.921774
+park,Westwood Park,35.900018,-79.060909
+park,Whipporwill Park,36.047972,-78.923592
+park,White Oak Park,35.972074,-78.912744
+park,Wilkins Road Park,36.176388,-78.86318
+park,Wilkins Road Picnic Area,36.176077,-78.863285
+park,Wrightwood Park,35.986059,-78.931706
+pharmacy,CVS Pharmacy,35.805434,-78.815745
+pharmacy,CVS Pharmacy,35.912079,-79.070954
+pharmacy,CVS Pharmacy,35.808251,-78.812289
+pharmacy,CVS Pharmacy,35.819512,-78.84833
+pharmacy,CVS Pharmacy,35.91383,-79.054468
+pharmacy,CVS Pharmacy,35.845801,-79.090127
+pharmacy,CVS Pharmacy,35.911726,-79.058452
+pharmacy,CVS Pharmacy,36.021549,-78.953519
+pharmacy,CVS Pharmacy,35.822184,-78.900412
+pharmacy,CVS Pharmacy,35.960472,-78.959715
+pharmacy,CVS Pharmacy,36.03956,-78.899714
+pharmacy,CVS Pharmacy,36.078183,-78.911228
+pharmacy,CVS Pharmacy,35.936444,-79.022587
+pharmacy,CVS Pharmacy,35.976981,-78.792
+pharmacy,CVS/pharmacy,35.947843,-78.922836
+pharmacy,Carrboro Family Pharmacy,35.916634,-79.096544
+pharmacy,Harris Teeter Pharmacy,35.959878,-78.95928
+pharmacy,Main Street Pharmacy,35.995779,-78.902304
+pharmacy,Morrisville Pharmacy & Compounding,35.817427,-78.846089
+pharmacy,Pharmacy,35.823652,-78.765266
+pharmacy,Pharmacy,35.923211,-78.927782
+pharmacy,Rite Aid,35.906779,-79.089389
+pharmacy,Rite Aid,36.024304,-78.919296
+pharmacy,Rite Aid,35.918075,-78.962209
+pharmacy,Rite Aid,36.056865,-78.928301
+pharmacy,Russell's Pharmacy & Shoppe,35.981634,-78.87714
+pharmacy,Southpoint Pharmacy,35.913851,-78.9338
+pharmacy,Spices Hut Cary,35.823196,-78.901581
+pharmacy,Village Pharmacy,35.854306,-79.023988
+pharmacy,Walgreens,35.901795,-78.894953
+pharmacy,Walgreens,35.907044,-79.022052
+pharmacy,Walgreens,36.006736,-78.947884
+pharmacy,Walgreens,35.929401,-79.033772
+pharmacy,Walgreens,35.82091,-78.848753
+pharmacy,Walgreens,36.0193,-78.944804
+pharmacy,Walgreens,35.901978,-78.803597
+pharmacy,Walgreens,36.086764,-79.099083
+pharmacy,Walgreens,35.80292,-78.784762
+pharmacy,Walgreens,36.056542,-78.929799
+pharmacy,Walgreens,35.962758,-79.057175
+pharmacy,Walgreens,35.976442,-78.794566
+pharmacy,Walmart Pharmacy,35.818397,-78.844891
+school,Aldersgate Preschool,36.084031,-78.939423
+school,All Starz Children’s Academy,35.844126,-78.895679
+school,Alston Ridge Elementary School,35.859248,-78.899677
+school,Alston Ridge Middle School,35.854989,-78.90508
+school,Bethesda Elementary School,35.940717,-78.837788
+school,Braggtown School,36.034866,-78.888897
+school,Brogden Middle School,36.024497,-78.909272
+school,Burton Magnet Elementary School,35.978229,-78.887696
+school,Butner-Stem Central School,36.137721,-78.759066
+school,C C Spaulding Elementary School,35.97789,-78.905564
+school,Cameron Park School,36.07626,-79.09339
+school,Cardinal Charter,35.801388,-78.781164
+school,Cardinal Gibbons High School,35.802206,-78.728969
+school,Carolina Friends School,36.006627,-79.022434
+school,Carpenter Elementary,35.814426,-78.866378
+school,Carpenter Elementary School,35.814921,-78.866891
+school,Carrboro Elementary School,35.915768,-79.077802
+school,Carrboro High School,35.891008,-79.086545
+school,Carrington Middle School,36.086927,-78.918057
+school,Cedar Fork Elementary School,35.837049,-78.839549
+school,Central Park School for Children,36.004532,-78.900964
+school,Chapel Hill High School,35.944398,-79.07966
+school,Charles E Jordan High School,35.924576,-78.963574
+school,City of Medicine School,36.038092,-78.902339
+school,Club Boulevard Elementary,36.019432,-78.896987
+school,Council Christian Academy,36.021256,-78.804728
+school,Creekside Elementary School,35.928494,-78.993454
+school,DPS Staff Development Center,36.035946,-78.936809
+school,Dillon School,36.150144,-78.792506
+school,Discovery Charter School,36.129625,-78.887633
+school,Duke Divinity School,36.001877,-78.939326
+school,Duke School,36.000908,-78.967567
+school,Durham Academy,35.978045,-78.967576
+school,Durham Academy Middle School,35.968968,-78.945497
+school,Durham College,35.962367,-78.909453
+school,Durham School for Creative Studies,36.07235,-78.823614
+school,Durham School of the Arts,36.002203,-78.907364
+school,E.K. Powe Elementary School,36.013079,-78.922489
+school,Easley Elementary School,36.075422,-78.926873
+school,East Chapel Hill High School,35.961097,-79.02902
+school,East End School,36.000988,-78.888884
+school,Eastway Elementary School,35.981501,-78.891155
+school,Eastway Elementary School,35.991166,-78.884923
+school,Emerson Waldorf School,35.98778,-79.079473
+school,Eno Valley Elementary School,36.085389,-78.913005
+school,Ephesus Elementary School,35.933849,-79.016212
+school,Estes Hills Elementary School,35.935977,-79.0439
+school,Excelsior Classical Academy,36.047291,-78.900288
+school,Fayetteville Street Elementary School,35.964151,-78.905488
+school,Follow the Child Montessori School,35.812721,-78.701158
+school,Forest View Elementary School,35.988972,-78.992002
+school,Frank Porter Graham Elementary School,35.899169,-79.072389
+school,Future site of Parkside Middle School,35.843756,-78.856814
+school,George Watts Elementary School,36.008182,-78.910124
+school,Glenn Elementary School,36.028957,-78.837765
+school,Glenwood Elementary School,35.906531,-79.026194
+school,Green Hope Elementary School,35.80308,-78.859905
+school,Green Hope High School,35.805513,-78.866841
+school,Grey Culbreth Middle School,35.890494,-79.067557
+school,Grey Stone Christian Learning Center,36.009193,-78.929414
+school,"H.M. Michaux, Jr. Education Building",35.970291,-78.896521
+school,Highcroft Drive Elementary,35.80058,-78.884025
+school,Hilburn Drive Academy,35.87497,-78.714299
+school,Hillandale Elementary School,36.052451,-78.933316
+school,Hillside High School,35.954656,-78.90228
+school,Holt Elementary School,36.056243,-78.906483
+school,Holton Career & Resource Center,35.98962,-78.879519
+school,Hope Valley School,35.967709,-78.937607
+school,Immaculata Catholic School,35.997819,-78.913706
+school,Indigo Montessori,36.001095,-78.911521
+school,International Preschool of Raleigh,35.918196,-78.794136
+school,Lakeview School,36.037634,-78.878155
+school,Lakewood Elementary School,35.983055,-78.935445
+school,Leesville Road Elementary School,35.887778,-78.718611
+school,Leesville Road High School,35.890833,-78.718611
+school,Leesville Road Middle School,35.88889,-78.718611
+school,Leesville Road Schools,35.888313,-78.717995
+school,Lerner School,35.980079,-78.954725
+school,Little River K-8 School,36.098627,-78.863621
+school,Little River School,36.145421,-78.906674
+school,Lowe's Grove Middle School,35.904057,-78.890894
+school,Lucas Middle School,36.109676,-78.887602
+school,Lyons Farm Elementary School,35.874364,-78.922499
+school,Mangum School,36.170067,-78.87661
+school,McDougle Elementary School,35.929811,-79.098818
+school,McDougle Middle School,35.928242,-79.098588
+school,Merrick-Moore School,36.005422,-78.851951
+school,Mills Park Elementary,35.810577,-78.896624
+school,Mills Park Middle,35.81283,-78.896148
+school,Montessori Children's House of Durham,35.975711,-78.952714
+school,Montessori Community School,35.934139,-78.999839
+school,Morrisville Elementary School,35.811336,-78.846319
+school,Murray-Massenburg Elementary School,35.94426,-78.927025
+school,Neal Middle School,35.978582,-78.782948
+school,New Hope Elementary School,36.019494,-79.075554
+school,North Carolina School of Science and Mathematics,36.019386,-78.920651
+school,Northern High School,36.061794,-78.899428
+school,Northern High School,36.092704,-78.912475
+school,Northside School,35.917539,-79.06314
+school,Oak Grove Elementary School,35.980023,-78.81936
+school,Orange High School,36.092868,-79.094784
+school,Orange Junior High School,36.089666,-79.094585
+school,Pace Academy,35.908404,-79.090239
+school,Panther Creek High School,35.830005,-78.888283
+school,Parkside Elementary School,35.843146,-78.861764
+school,Parkwood Elementary School,35.891463,-78.906251
+school,Pearsontown Elementary School,35.932094,-78.90826
+school,Phillips Middle School,35.936255,-79.046955
+school,Phoenix Academy High School,35.903409,-79.068212
+school,Pine Hollow Middle School,35.907534,-78.734326
+school,Pleasant Grove Elementary,35.886795,-78.820745
+school,Primrose School at Hope Valley Farms,35.938814,-78.927927
+school,R N Harris Magnet Elementary School,35.971307,-78.883689
+school,Rashkis Elementary School,35.914058,-79.008406
+school,Reedy Creek Elementary School,35.812721,-78.765814
+school,Reedy Creek Middle School,35.812826,-78.768589
+school,Riverside High School,36.065285,-78.943533
+school,Rogers-Herr Middle School,35.972664,-78.934707
+school,Saint Francis of Assisi Catholic Church and Schools,35.918719,-78.739697
+school,Sandy Ridge Elementary School,36.057296,-78.871068
+school,School,35.802441,-78.793763
+school,School,35.820217,-78.767888
+school,School,35.812757,-78.768201
+school,School,35.812064,-78.896168
+school,School,36.000769,-78.893138
+school,School,35.902797,-79.068483
+school,School,35.987737,-78.91378
+school,School,35.927994,-79.098779
+school,School,35.841908,-78.907427
+school,Seawell School,35.940649,-79.078977
+school,Shephard Magnet School,35.964845,-78.899804
+school,Sherwood Githens Middle School,35.945545,-78.980394
+school,Smith Middle School,35.942414,-79.077274
+school,Southern High School,35.940979,-78.865841
+school,Southern High School,35.999256,-78.826937
+school,Southwest Elementary School,35.928664,-78.923445
+school,Spring Valley Elementary School,35.95581,-78.815452
+school,St. Thomas More School,35.90554,-79.031208
+school,Sterling Montessori Academy and Charter School,35.834533,-78.837977
+school,Sycamore Creek Elementary School,35.918479,-78.732898
+school,The Franciscan School,35.91866,-78.741164
+school,The International Montessori School Chapel Hill,35.890254,-78.999789
+school,The Little School,36.044985,-79.09243
+school,The Morningside School,35.92543,-79.085912
+school,Triangle Presbyterian Preschool and Kindergarten,35.912429,-78.948804
+school,Trinity School of Durham and Chapel Hill,35.975493,-78.995381
+school,Voyager Academy,36.045958,-78.895785
+school,W.G. Pearson Elementary School,35.958087,-78.907544
+school,Watts School of Nursing,36.027659,-78.941295
+school,West Cary Middle School,35.802651,-78.79445
+school,Whitted Middle School,35.982147,-78.902044
+school,Wright School,36.03181,-78.889174
+school,Y. E. Smith Elementary School,35.985449,-78.872929
+urgent_care,Concentra Urgent Care,35.868235,-78.849685
+urgent_care,Duke Urgent Care Croasdaile,36.031516,-78.936647
+urgent_care,Duke Urgent Care South,35.921986,-78.928603
+urgent_care,Fast Med Urgent Care,35.929176,-79.034833
+urgent_care,UNC Children's Urgent Care at Raleigh,35.818963,-78.705644
+urgent_care,UNC Family Medicine and Urgent Care,36.043318,-79.098384
+urgent_care,UNC Urgent Care at Raleigh,35.822532,-78.705005
+urgent_care,WakeMed Children's Pediatrics Urgent Care,35.826526,-78.849429

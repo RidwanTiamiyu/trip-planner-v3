@@ -174,6 +174,40 @@ class Engine:
                 False)
             return self._to_frame(out, departure)
 
+    def reach(self, origin, ui_mode: str, departure: datetime, max_min: int, zoom: int = 10) -> dict:
+        """Travel time from one point to every square of a map grid (R5's travel time surface, the same
+        call r5r's isochrone() uses). zoom 10 = squares of about 120 m in Durham.
+        Returns {"zoom", "west", "north", "width", "height", "minutes"}: minutes is a row-major list,
+        with None where the square can't be reached within max_min."""
+        direct, transit, access, egress = MODES[ui_mode]
+        if transit:
+            direct = access  # within reach also means "just walk/bike there"
+        walk_cap = min(max_min, MAX_ACCESS_MIN) if transit else max_min
+        with self._lock:
+            c = self._core
+            c.resetRoutingProperties()
+            c.silentMode()
+            c.setProgress(False)
+            c.setWalkSpeed(self.walk_ms)
+            c.setBikeSpeed(self.bike_ms)
+            c.setMaxRides(MAX_RIDES)
+            c.setMaxLevelTrafficStress(3)
+            c.setMaxFare(-1.0)
+            c.setTimeWindowSize(TIME_WINDOW_MIN)
+            c.setNumberOfMonteCarloDraws(TIME_WINDOW_MIN)
+            c.setPercentiles(jpype.JArray(jpype.JInt)([50]))  # median over the 10-minute departure window
+            c.setSearchType("DEPART_FROM")
+            out = c.travelTimeSurfaces(
+                "o", float(origin[0]), float(origin[1]), direct, transit, access, egress,
+                departure.strftime("%Y-%m-%d"), departure.strftime("%H:%M:%S"),
+                int(walk_cap), int(walk_cap), int(max_min), int(max_min), int(zoom))
+            g = out[0]
+            raw = list(g.values[0])
+            grid = {"zoom": int(g.zoom), "west": int(g.west), "north": int(g.north),
+                    "width": int(g.width), "height": int(g.height)}
+        grid["minutes"] = [v if 0 <= v <= max_min else None for v in raw]
+        return grid
+
     @staticmethod
     def _to_frame(out, departure: datetime) -> gpd.GeoDataFrame:
         cols = ["option", "segment", "transport_mode", "departure_time", "distance", "travel_time",
