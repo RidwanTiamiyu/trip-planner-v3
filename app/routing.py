@@ -26,9 +26,12 @@ OSM_PATH = DATA_DIR / os.environ.get("OSM_FILE", _osm_default)
 # deploy/refresh-gtfs.sh drops a newer feed in gtfs_latest.zip (untracked); prefer it over the committed one
 _gtfs_default = "gtfs_latest.zip" if (DATA_DIR / "gtfs_latest.zip").exists() else "gtfs.zip"
 GTFS_PATH = DATA_DIR / os.environ.get("GTFS_FILE", _gtfs_default)
-DEM_PATH = DATA_DIR / os.environ.get("DEM_FILE", "dem.tif")
+# Elevation: one joined file, data/elevation.tif (made by deploy/fetch-dem.sh), when it exists;
+# otherwise the committed data/dem.tif, which only covers south Durham.
+ELEVATION_PATH = DATA_DIR / "elevation.tif"
+DEM_PATH = DATA_DIR / os.environ.get("DEM_FILE", "elevation.tif" if ELEVATION_PATH.exists() else "dem.tif")
 # extra elevation tiles (e.g. dem_north.tif from deploy/fetch-dem.sh) are picked up automatically
-DEM_PATHS = sorted(p for p in DATA_DIR.glob("dem*.tif"))
+DEM_PATHS = [ELEVATION_PATH] if ELEVATION_PATH.exists() else sorted(p for p in DATA_DIR.glob("dem*.tif"))
 
 # area the OSM extract covers (scripts/crop_osm.py): min_lon, min_lat, max_lon, max_lat
 BBOX = tuple(float(v) for v in os.environ.get("COVERAGE_BBOX", "-79.10,35.80,-78.70,36.20").split(","))

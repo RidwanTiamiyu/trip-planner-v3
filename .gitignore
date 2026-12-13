@@ -18,3 +18,5 @@ data/r5r/
 .requirements.installed
 # benchmark output
 scripts/benchmark/app_*.json
+# joined elevation file made on the server by deploy/fetch-dem.sh
+data/elevation.tif

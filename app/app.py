@@ -208,6 +208,13 @@ def serve_layout():
                 ]),
                 html.Label("Bus trips: prefer", className="lbl"),
                 dcc.Dropdown(id="criteria", options=CRITERIA, value="total_time", clearable=False),
+                html.Label("Your weight, for calories (lb)", className="lbl", htmlFor="weight"),
+                html.Div(className="weight-row", children=[
+                    dcc.Input(id="weight", type="number", min=60, max=500, step=1, value=planner.DEFAULT_WEIGHT_LB,
+                              debounce=True, persistence=True, persistence_type="local", className="weight-input"),
+                    html.Span(f"{planner.DEFAULT_WEIGHT_LB} lb is an average adult. Change it to yours; "
+                              "it stays in this browser only.", className="hint small"),
+                ]),
                 html.Div(className="actions", children=[
                     html.Button("Plan trip", id="calc", n_clicks=0, className="btn primary"),
                     html.Button("Start over", id="start-over", n_clicks=0, className="btn"),
@@ -461,11 +468,28 @@ def pick_row(clicks):
 
 
 # ---------------------------------------------------------------- rendering
+def _weight(value):
+    """The weight box's value, or the default when it's empty or out of range."""
+    try:
+        w = float(value)
+    except (TypeError, ValueError):
+        return planner.DEFAULT_WEIGHT_LB
+    return w if 60 <= w <= 500 else planner.DEFAULT_WEIGHT_LB
+
+
+def kcal_text(active, weight, long=False):
+    """'≈ 82 kcal' for the walking/biking in a leg or trip; '' when there is none."""
+    k = planner.calories(active, weight)
+    if k < 1:
+        return ""
+    return f"≈ {k:.0f} kcal" + (f" (estimate for {weight:.0f} lb)" if long else "")
+
+
 def facts_list(facts):
     return html.Dl(className="facts", children=[c for k, v in facts for c in (html.Dt(k), html.Dd(v))])
 
 
-def plan_details(plan, departure):
+def plan_details(plan, departure, weight=planner.DEFAULT_WEIGHT_LB):
     if plan["status"] == "pending":
         return html.P(f"Working out {plan['label'].lower()} options…", className="hint"), None
     if plan["status"] == "error":
@@ -492,16 +516,19 @@ def plan_details(plan, departure):
                 suggest = when.isoformat()
                 note.append(html.Button(f"Plan for {planner.fmt_clock(when)}", id="use-next", n_clicks=0, className="btn small"))
             block.append(html.Div(note, className="notice warn"))
-        block.append(facts_list(leg["facts"]))
+        kcal = kcal_text(leg.get("active"), weight, long=True)
+        block.append(facts_list(leg["facts"] + ([["Calories", kcal]] if kcal else [])))
         block.append(html.A("Open in Google Maps ↗", href=leg["gmaps"], target="_blank", className="gmaps"))
         children.append(html.Div(block, className="leg"))
     if multi:
+        total_kcal = kcal_text(plan.get("active"), weight, long=True)
         children.append(facts_list([["Total time", planner.fmt_dur(plan["seconds"])], ["Total distance", f"{plan['miles']:.1f} mi"],
-                                    ["Total cost", planner.fmt_money(plan["cost"])]]))
+                                    ["Total cost", planner.fmt_money(plan["cost"])]]
+                                   + ([["Total calories", total_kcal]] if total_kcal else [])))
     return html.Div(children), suggest
 
 
-def compare_table(plans, selected):
+def compare_table(plans, selected, weight=planner.DEFAULT_WEIGHT_LB):
     ok = [p for p in plans if p["status"] == "ok"]
     fastest = min(ok, key=lambda p: p["seconds"]) if ok else None
     rows = []
@@ -516,31 +543,35 @@ def compare_table(plans, selected):
             time_txt, cost_txt = planner.fmt_dur(p["seconds"]), planner.fmt_money(p["cost"])
             note = "Fastest" if p is fastest else ""
         label = planner.MODE_LABEL[p["modes"][0]]
+        kcal = kcal_text(p.get("active"), weight) if p["status"] in ("ok", "no_transit") else ""
         rows.append(html.Div(id={"type": "plan-row", "index": k}, n_clicks=0, role="button",
                              className="row" + (" sel" if k == selected else "") + (" dim" if p["status"] != "ok" else "")
                              + (" pending" if p["status"] == "pending" else ""),
-                             children=[html.Span(label, className="row-mode"),
+                             children=[html.Span([label, html.Span(f" · {kcal}", className="row-kcal") if kcal else None],
+                                                 className="row-mode"),
                                        html.Span(note, className="badge" if note == "Fastest" else "row-note"),
                                        html.Span(time_txt, className="row-time"), html.Span(cost_txt, className="row-cost")]))
     return html.Div(rows, className="compare")
 
 
 @app.callback(Output("results", "children"), Output("suggest", "data"), Output("poll", "disabled"), Output("render-key", "data"),
-              Input("result", "data"), Input("selected-plan", "data"), Input("poll", "n_intervals"), State("render-key", "data"))
-def results_cb(result, selected, _tick, last_key):
+              Input("result", "data"), Input("selected-plan", "data"), Input("poll", "n_intervals"), Input("weight", "value"),
+              State("render-key", "data"))
+def results_cb(result, selected, _tick, weight, last_key):
     if not result:
         return html.P("Pick a start and a destination, then press Plan trip.", className="hint"), None, True, None
     plans = merged_plans(result)
     waiting = any(p["status"] == "pending" for p in plans)
-    key = [result["id"], selected, [p["status"] for p in plans]]
+    weight = _weight(weight)
+    key = [result["id"], selected, [p["status"] for p in plans], weight]
     if ctx.triggered_id == "poll" and key == last_key:
         return no_update, no_update, not waiting, no_update  # nothing new yet
     selected = selected if selected is not None and selected < len(plans) else 0
-    details, suggest = plan_details(plans[selected], result["departure"])
+    details, suggest = plan_details(plans[selected], result["departure"], weight)
     when = datetime.fromisoformat(result["departure"])
     stamp = html.P(f"Leaving {planner.fmt_date(when, weekday=True)} at {planner.fmt_clock(when)}", className="hint")
     if result["kind"] == "compare":
-        return [stamp, compare_table(plans, selected), html.P("Click a row to see that route.", className="hint"),
+        return [stamp, compare_table(plans, selected, weight), html.P("Click a row to see that route.", className="hint"),
                 html.Div(details, className="detail-card")], suggest, not waiting, key
     return [stamp, html.Div(details, className="detail-card")], suggest, not waiting, key
 

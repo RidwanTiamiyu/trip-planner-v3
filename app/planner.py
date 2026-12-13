@@ -223,6 +223,7 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
     if has_bus and rides > 0:
         leg["access_mi"] = best["walking_biking_distance"] * routing.METERS_TO_MILES
         leg["access_s"] = best["walking_biking_time"].total_seconds()
+        leg["active"] = _active(**{("bike_s" if access == "bike" else "walk_s"): leg["access_s"]})
         try:  # is skipping the bus quicker? (cheap: street routes take milliseconds and are cached)
             direct = _street_leg(network, o, d, "BICYCLE" if access == "bike" else "WALK", departure)
             if direct["seconds"] < secs - 60:
@@ -243,6 +244,7 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
 
     # no bus at this time: keep the walk/bike fallback R5 returned, explain why, and find the next bus
     leg["facts"] = [["Distance", f"{best['distance'] * routing.METERS_TO_MILES:.1f} mi"]]
+    leg["active"] = _active(**{("bike_s" if access == "bike" else "walk_s"): secs})
     return _no_transit(leg, sched, o, departure, access)
 
 
@@ -297,6 +299,7 @@ def _long_access_leg(network, sched, o, d, ui_mode, departure, criteria, access)
             lines.append(ln)
     return {"mode": ui_mode, "seconds": secs, "miles": sum(x["miles"] for x in parts), "cost": mid["cost"],
             "status": "ok", "facts": facts, "lines": lines, "gmaps": gmaps_url(o, d, ui_mode), "arrive": arrive.isoformat(),
+            "active": _active(**{("bike_s" if access == "bike" else "walk_s"): total_s}),
             "note": f"Long {access} to the bus: {' and '.join(notes)}. Shown anyway so you can decide."}
 
 
@@ -363,7 +366,30 @@ def _street_leg(network, o, d, ui_mode, departure, cache=None):
         facts += _slope_facts(geoms)
     return {"mode": ui_mode, "seconds": secs, "miles": miles, "cost": cost, "status": "ok", "facts": facts,
             "lines": [x for x in [_line(geoms, MODE_LABEL[ui_mode], COLORS[kind])] if x],
-            "gmaps": gmaps_url(o, d, ui_mode)}
+            "gmaps": gmaps_url(o, d, ui_mode),
+            "active": _active(walk_s=secs if ui_mode == "WALK" else 0, bike_s=secs if ui_mode == "BICYCLE" else 0)}
+
+
+# ---------------------------------------------------------------- calories
+# Energy cost per hour = MET x body weight (kg), with 1 MET ~ 1 kcal per kg per hour. MET values from the
+# Compendium of Physical Activities: walking 2.8-3.2 mph on level ground = 3.5 (we walk at 3 mph);
+# bicycling to/from work at a self-selected pace = 6.8 (we bike at ~10 mph). A rough, flat-ground estimate.
+WALK_MET = 3.5
+BIKE_MET = 6.8
+DEFAULT_WEIGHT_LB = 154  # ~70 kg, the reference adult behind the MET tables
+LB_TO_KG = 0.45359237
+
+
+def _active(walk_s: float = 0.0, bike_s: float = 0.0) -> dict:
+    return {"walk_s": float(walk_s), "bike_s": float(bike_s)}
+
+
+def calories(active: dict | None, weight_lb: float | None = None) -> float:
+    """Estimated kcal for the walking and biking in a leg or trip (active = {"walk_s", "bike_s"})."""
+    if not active:
+        return 0.0
+    kg = (weight_lb or DEFAULT_WEIGHT_LB) * LB_TO_KG
+    return kg * (active.get("walk_s", 0) * WALK_MET + active.get("bike_s", 0) * BIKE_MET) / 3600
 
 
 # ---------------------------------------------------------------- whole trips
@@ -432,6 +458,8 @@ def _plan(network, sched, stops, leg_modes, departure, criteria) -> dict:
         "seconds": sum(lg["seconds"] for lg in legs),
         "miles": sum(lg["miles"] for lg in legs),
         "cost": None if any(c is None for c in costs) else sum(costs),
+        "active": _active(sum(lg.get("active", {}).get("walk_s", 0) for lg in legs),
+                          sum(lg.get("active", {}).get("bike_s", 0) for lg in legs)),
         "label": MODE_LABEL[leg_modes[0]] if len(set(leg_modes)) == 1 else " / ".join(MODE_LABEL[m] for m in leg_modes),
     }
 
