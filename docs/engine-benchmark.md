@@ -78,3 +78,26 @@ r5r does all of that inside Java. R itself adds about 80 ms per call, which is w
 - **Fastest bus trip:** r5r's RAPTOR checks every minute of the 10-minute window. r5py sampled 60 random times, so its "fastest" can differ by a few minutes either way.
 - **Alternatives:** "Fewest transfers" and "Least waiting" still use McRAPTOR alternatives (77 ms). r5r returns fewer near-duplicate options, so the choice between similar routes can differ from r5py.
 - **Not yet tested:** elevation-aware walking/biking (`USE_DEM_FOR_ROUTING=1`), which uses r5r's Tobler setting.
+
+## 4. Research access map build (Dec 13, 2026)
+Every ~250 m block (22,273 with a street within 250 m) to the 546 places in `data/places.csv`, 60 min cap,
+same settings as the Access tab. 1 R5 thread (what the 2-core Oracle server uses, leaving a core for visitors).
+
+| Layer | Direction | Build time | File |
+|---|---|---|---|
+| Bus + walk, weekday 8 AM | block -> place | 2.7 min | 0.76 MB |
+| Bus + walk, Saturday noon | block -> place | 2.7 min | 0.76 MB |
+| Walk | block -> place | 2.4 min | 0.64 MB |
+| Bike | block -> place | 25 min | 2.4 MB |
+| Drive | place -> block | 8.4 min | 6.4 MB |
+| **All** | | **41 min** | **11 MB** |
+
+- **Why driving runs in reverse:** block -> place would take about 3.3 h on 1 thread (0.5 s per block). Place -> block
+  is 546 searches. Checked on 32,638 pairs: median difference 0 min, 90% within 2 min, max 7 (one-way streets).
+- **Bus + bike left out:** 0.2 s per block (about 2.5 h per departure time), mostly from 60-minute bike access to stops.
+- **Agreement with the live Access tab** (same block centre, clicked live): median difference 0 min for all four modes;
+  90% of pairs within 1-2 min (bike 1, others 2). Max 7-12 min, near the 60-minute edge or where the live tab reads
+  the place from a ~120 m square.
+- **Trip plans during a build:** median 1.5 s (0.9-2.7 s) end to end in the browser, the same as with nothing building.
+- **Hill-aware routing** (`USE_DEM_FOR_ROUTING=1`, 15 trips, south Durham DEM): trips 2-3% longer; speed unchanged
+  (walk 26 -> 20 ms, bike 24 -> 21 ms, bus 42 -> 59 ms per trip, all noise-level).

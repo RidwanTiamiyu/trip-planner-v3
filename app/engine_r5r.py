@@ -118,6 +118,29 @@ def _network_folder(cache_dir: Path, osm: Path, gtfs: list[Path], dem: Path | No
     return folder
 
 
+def _quiet_r5_logs() -> None:
+    """After the network is built, keep only R5's warnings: many-point searches otherwise log 3 lines per
+    origin (thousands a minute), which would pile up in the server's Docker log."""
+    try:
+        from ch.qos.logback.classic import Level
+        from org.slf4j import LoggerFactory
+        for lg in LoggerFactory.getILoggerFactory().getLoggerList():
+            if str(lg.getName()).startswith("com.conveyal"):
+                lg.setLevel(Level.WARN)
+    except Exception:  # logging only; never worth failing over
+        log.debug("Couldn't quiet R5 logging", exc_info=True)
+
+
+def _doubles(values):
+    return jpype.JArray(jpype.JDouble)([float(v) for v in values])
+
+
+def _int_column(col) -> np.ndarray:
+    """A Java list of number strings -> int array, via one joined string (element by element is ~50x slower)."""
+    text = str(jpype.JClass("java.lang.String").join(",", col))
+    return np.array(text.split(","), dtype=np.int64) if text else np.empty(0, dtype=np.int64)
+
+
 class Engine:
     name = "r5r 2.5 (R5 v7.6)"
 
@@ -134,8 +157,10 @@ class Engine:
         from org.ipea.r5r import R5RCore  # noqa: E402  (needs the JVM)
 
         log.info("Loading/building the R5 network (first build takes ~30 s for Durham)")
+        self.folder = folder  # sources.txt in here says which data files the network was built from
         self._core = R5RCore(str(folder), False, "TOBLER" if dem else "NONE")
         self._core.silentMode()
+        _quiet_r5_logs()
         # r5r keeps routing settings on the core object, so one search at a time (each takes milliseconds)
         self._lock = threading.Lock()
         self.walk_ms = walk_kmh / 3.6
@@ -209,6 +234,65 @@ class Engine:
         ok = (raw >= 0) & (raw <= max_min)
         grid["minutes"] = np.where(ok, raw, 255).astype(np.uint8).reshape(grid["height"], grid["width"])
         return grid
+
+    def _settings(self, c) -> None:
+        """Search settings shared by the many-point searches below (same as reach())."""
+        c.resetRoutingProperties()
+        c.silentMode()
+        c.setProgress(False)
+        c.setWalkSpeed(self.walk_ms)
+        c.setBikeSpeed(self.bike_ms)
+        c.setMaxRides(MAX_RIDES)
+        c.setMaxLevelTrafficStress(3)
+        c.setMaxFare(-1.0)
+        c.setTimeWindowSize(TIME_WINDOW_MIN)
+        c.setNumberOfMonteCarloDraws(TIME_WINDOW_MIN)
+        c.setPercentiles(jpype.JArray(jpype.JInt)([50]))  # median over the 10-minute departure window
+
+    def snap(self, lats, lons, radius_m: float, mode: str = "WALK") -> np.ndarray:
+        """True for each point that has a street R5 can route on within radius_m (r5r's find_snap)."""
+        ids = jpype.JArray(jpype.JString)([str(i) for i in range(len(lats))])
+        with self._lock:
+            out = self._core.findSnapPoints(ids, _doubles(lats), _doubles(lons), float(radius_m), mode)
+            pid = _int_column(out.get("point_id"))
+            found = np.array([bool(x) for x in out.get("found")])
+        ok = np.zeros(len(lats), dtype=bool)
+        ok[pid[found]] = True
+        return ok
+
+    def matrix(self, origins, destinations, ui_mode: str, departure: datetime, max_min: int,
+               threads: int | None = None):
+        """Travel times between many points at once (r5r's travel_time_matrix): origins and destinations are
+        (lats, lons) arrays. Returns (origin_index, destination_index, minutes) numpy arrays for the pairs
+        reachable within max_min; minutes are the median over the 10-minute departure window.
+        Settings match reach(), so a square's time here equals the Access tab's for the same trip."""
+        direct, transit, access, egress = MODES[ui_mode]
+        if transit:
+            direct = access  # "just walk/bike there" counts too
+        walk_cap = min(max_min, MAX_ACCESS_MIN) if transit else max_min
+        o_ids = jpype.JArray(jpype.JString)([str(i) for i in range(len(origins[0]))])
+        d_ids = jpype.JArray(jpype.JString)([str(i) for i in range(len(destinations[0]))])
+        with self._lock:
+            c = self._core
+            self._settings(c)
+            before = c.getNumberOfThreads()
+            if threads:
+                c.setNumberOfThreads(int(threads))
+            try:
+                out = c.travelTimeMatrix(o_ids, _doubles(origins[0]), _doubles(origins[1]),
+                                         d_ids, _doubles(destinations[0]), _doubles(destinations[1]),
+                                         direct, transit, access, egress,
+                                         departure.strftime("%Y-%m-%d"), departure.strftime("%H:%M:%S"),
+                                         walk_cap, walk_cap, max_min, max_min)
+            finally:
+                c.setNumberOfThreads(before)
+            if out is None or out.nRow() == 0:
+                empty = np.empty(0, dtype=np.int32)
+                return empty, empty, empty
+            fi, ti = _int_column(out.get("from_id")), _int_column(out.get("to_id"))
+            tt = np.array(out.get("travel_time_p50"), dtype=np.int32)
+        ok = (tt >= 0) & (tt <= max_min)
+        return fi[ok], ti[ok], tt[ok]
 
     @staticmethod
     def _to_frame(out, departure: datetime) -> gpd.GeoDataFrame:

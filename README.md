@@ -52,6 +52,28 @@ care, grocery stores, pharmacies, schools, parks and libraries inside, nearest f
   after an OSM refresh: `pip install osmium && python scripts/extract_places.py`.
 * Needs the r5r engine (the default).
 
+## Research access map (`/research/`)
+
+A separate page on the same site for research and planning: every ~250 m block of the coverage area (22,273 blocks
+with a street nearby) coloured by access to the same everyday places, by bus + walk (weekday 8 AM and Saturday
+noon), walking, biking and driving.
+
+* **Colour by** minutes to the nearest place of a type, or how many are within 15/30/45/60 minutes. Click a block for
+  all its numbers. Downloads: CSV per mode (Excel/R/Python) and one GeoPackage with a layer per mode (QGIS/ArcGIS).
+* **Precomputed** (`app/heatmap.py`): R5 travel time matrices from every block to the 546 places, same settings as the
+  Access tab (a block's numbers match clicking its centre there: median difference 0 min, 90% within 2 min). Driving
+  is worked out from each place outward (546 searches instead of 22,273; one-way streets change it by under 2 min for
+  90% of trips) and uses free-flow speeds, so no traffic.
+* **Built in the background** after the app starts, in ~1.5 s slices so trip searches only wait a moment, on all but
+  one CPU core. Saved in `data/heatmap/` (about 11 MB, plus a ~40 MB GeoPackage made on the first download). Each
+  layer rebuilds by itself when what it depends on changes: the bus layers after the monthly schedule refresh
+  (about 6 min), walk/bike/drive only when the street map, hill data or place list changes.
+* Build times on 1 core (the Oracle server's setting): bus 2.7 min per departure time, walk 2.4 min, bike 25 min,
+  drive 8.4 min; **41 min for everything**. Memory: about 60 MB for the tables; the app peaked at 1.2 GB while
+  building. Trip plans made during a build took a median 1.5 s, the same as with no build running.
+* `HEATMAP=0` switches it off, `HEATMAP=load` shows only what's already built (never computes);
+  `HEATMAP_THREADS` sets the cores used (default: all but one).
+
 ## Routing engines
 
 | `ROUTING_ENGINE` | What runs | Notes |
@@ -69,7 +91,8 @@ Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engi
 | `OSM_FILE` | `durham.osm.pbf` | OpenStreetMap extract |
 | `GTFS_FILE` | `gtfs.zip` | GTFS feed (cleaned, see below) |
 | `DEM_FILE` | `elevation.tif` if present, else `dem.tif` | Elevation GeoTIFF; optional, slope warnings are skipped if missing |
-| `USE_DEM_FOR_ROUTING` | `0` | `1` makes R5 itself use elevation for walk/bike travel times (Tobler) |
+| `USE_DEM_FOR_ROUTING` | `0` (`1` on the server) | `1` makes R5 itself use elevation for walk/bike travel times (Tobler). Tested: trips 2-4% longer, no speed cost |
+| `HEATMAP` / `HEATMAP_THREADS` | `1` / all cores but one | Research map: `0` off, `load` show what's built only; cores used to build it |
 | `TRANSIT_FARE_PER_RIDE` | `0` | Bus fare per ride (GoDurham is fare-free; change if that ends) |
 | `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` | Area the OSM extract covers; clicks and searches outside it are refused politely |
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |

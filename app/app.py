@@ -17,7 +17,9 @@ from dash.exceptions import PreventUpdate
 
 import access
 import geocode
+import heatmap
 import planner
+import research
 import routing
 import schedule
 
@@ -53,10 +55,13 @@ def _warm_up():
         log.info("Warm-up done in %.1f s", time.time() - t0)
     except Exception:  # never let the warm-up take the app down
         log.exception("Warm-up trip failed (the app still works)")
+    heatmap.start(network)  # research map: load it, or work it out in the background
 
 
 if os.environ.get("WARM_UP", "1") != "0":
     threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
+else:
+    heatmap.start(network)
 
 MIN_LON, MIN_LAT, MAX_LON, MAX_LAT = routing.BBOX
 CENTER = {"lat": 35.9940, "lon": -78.8986}
@@ -157,6 +162,8 @@ def padded_bounds(lats, lons, pad=0.12):
 app = Dash(__name__, title="Durham Multimodal Trip Planner", suppress_callback_exceptions=True,
            meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}])
 server = app.server
+# research access map: its own page at /research/ on the same server
+research.init(server, base_layers, os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets"))
 
 HOURS = [{"label": f"{h % 12 or 12} {'AM' if h < 12 else 'PM'}", "value": h} for h in range(24)]
 MINUTES = [{"label": f"{m:02d}", "value": m} for m in range(0, 60, 5)]
@@ -270,6 +277,8 @@ def serve_layout():
             html.Div(className="tabs", children=[
                 html.Button("Plan a trip", id="tab-trip", n_clicks=0, className="mode-btn active"),
                 html.Button("What can I reach?", id="tab-access", n_clicks=0, className="mode-btn"),
+                html.A("Research map", href="/research/", className="tab-link",
+                       title="County-wide access map for research: every block, every place type, downloadable"),
             ]),
             html.Div(id="access-view", style={"display": "none"}, children=access_panel()),
             html.Div(id="trip-view", children=[

@@ -7,7 +7,8 @@ services:
       - "8050"
     environment:
       DATA_DIR: /app/data
-      USE_DEM_FOR_ROUTING: "0"
+      # hills slow walkers and bikers on climbs (R5 Tobler). Tested Dec 2026: trips 2-4% longer, no speed cost
+      USE_DEM_FOR_ROUTING: "1"
       # routing engine: r5r (fast, default) or r5py (the old one). Change and run `docker compose up -d` to switch.
       ROUTING_ENGINE: r5r
       # optional free CARTO key for a cleaner light map (put CARTO_KEY=... in .env, never in git)
@@ -17,6 +18,9 @@ services:
       - ./data:/app/data
       - r5cache:/root/.cache/r5py
     mem_limit: 5g
+    logging: &logs   # cap the log file (Docker keeps it forever otherwise)
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
 
   # Front door: serves the app on 80/443 and gets a free HTTPS certificate automatically
   # when SITE_ADDRESS is a real domain (set in .env). Without .env it serves plain http on :80.
@@ -35,6 +39,7 @@ services:
     depends_on:
       - trip-planner
     mem_limit: 256m
+    logging: *logs
 
 volumes:
   r5cache:

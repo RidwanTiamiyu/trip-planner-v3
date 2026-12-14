@@ -20,3 +20,4 @@ data/r5r/
 scripts/benchmark/app_*.json
 # joined elevation file made on the server by deploy/fetch-dem.sh
 data/elevation.tif
+data/heatmap/
