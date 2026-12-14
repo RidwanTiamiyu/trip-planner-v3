@@ -52,9 +52,9 @@ care, grocery stores, pharmacies, schools, parks and libraries inside, nearest f
   after an OSM refresh: `pip install osmium && python scripts/extract_places.py`.
 * Needs the r5r engine (the default).
 
-## Research access map (`/research/`)
+## Durham access map (`/access-map/`)
 
-A separate page on the same site for research and planning: every ~250 m block of the coverage area (22,273 blocks
+A separate page on the same site: every ~250 m block of the coverage area (22,273 blocks
 with a street nearby) coloured by access to the same everyday places, by bus + walk (weekday 8 AM and Saturday
 noon), walking, biking and driving.
 
@@ -92,7 +92,7 @@ Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engi
 | `GTFS_FILE` | `gtfs.zip` | GTFS feed (cleaned, see below) |
 | `DEM_FILE` | `elevation.tif` if present, else `dem.tif` | Elevation GeoTIFF; optional, slope warnings are skipped if missing |
 | `USE_DEM_FOR_ROUTING` | `0` (`1` on the server) | `1` makes R5 itself use elevation for walk/bike travel times (Tobler). Tested: trips 2-4% longer, no speed cost |
-| `HEATMAP` / `HEATMAP_THREADS` | `1` / all cores but one | Research map: `0` off, `load` show what's built only; cores used to build it |
+| `HEATMAP` / `HEATMAP_THREADS` | `1` / all cores but one | Durham access map: `0` off, `load` show what's built only; cores used to build it |
 | `TRANSIT_FARE_PER_RIDE` | `0` | Bus fare per ride (GoDurham is fare-free; change if that ends) |
 | `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` | Area the OSM extract covers; clicks and searches outside it are refused politely |
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |

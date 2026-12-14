@@ -79,7 +79,7 @@ r5r does all of that inside Java. R itself adds about 80 ms per call, which is w
 - **Alternatives:** "Fewest transfers" and "Least waiting" still use McRAPTOR alternatives (77 ms). r5r returns fewer near-duplicate options, so the choice between similar routes can differ from r5py.
 - **Not yet tested:** elevation-aware walking/biking (`USE_DEM_FOR_ROUTING=1`), which uses r5r's Tobler setting.
 
-## 4. Research access map build (Dec 13, 2026)
+## 4. Durham access map build (Dec 13, 2026)
 Every ~250 m block (22,273 with a street within 250 m) to the 546 places in `data/places.csv`, 60 min cap,
 same settings as the Access tab. 1 R5 thread (what the 2-core Oracle server uses, leaving a core for visitors).
 

@@ -1,4 +1,4 @@
-"""Research access map: minutes from every ~250 m block of the coverage area to each everyday place in
+"""Durham access map: minutes from every ~250 m block of the coverage area to each everyday place in
 places.csv, worked out ahead of time ("precomputed") for each way of getting around, so the county-wide map
 loads instantly.
 
@@ -213,30 +213,30 @@ def _build_all(network):
             todo = []
         for combo, stamp in todo:  # pass 2: work out the rest
             _set_status(phase="building", combo=combo[1], done=0, total=0)
-            log.info("Research map: building %s", combo[1])
+            log.info("Access map: building %s", combo[1])
             table, meta = _compute(network, combo, lat[keep], lon[keep])
             np.savez_compressed(OUT_DIR / f"{combo[0]}.npz", table=table, meta=np.array(json.dumps(meta)),
                                 stamp=np.array(stamp))
-            log.info("Research map: %s done in %.0f s", combo[1], meta["seconds"])
+            log.info("Access map: %s done in %.0f s", combo[1], meta["seconds"])
             with STATE.lock:
                 STATE.tables[combo[0]] = table
                 STATE.meta[combo[0]] = meta
                 STATE.cache.clear()
         _set_status(phase="ready", combo=None)
     except Exception as e:  # keep the rest of the app running
-        log.exception("Research map build failed")
+        log.exception("Access map build failed")
         _set_status(phase="failed", error=str(e))
 
 
 def start(network) -> None:
-    """Load or build the research map in the background (call once, after the warm-up)."""
+    """Load or build the Durham access map in the background (call once, after the warm-up)."""
     if not hasattr(network, "matrix"):
-        _set_status(phase="failed", error="the research map needs the r5r engine")
+        _set_status(phase="failed", error="the access map needs the r5r engine")
         return
     if os.environ.get("HEATMAP", "1") == "0":
         _set_status(phase="off")
         return
-    threading.Thread(target=_build_all, args=(network,), daemon=True, name="research-map").start()
+    threading.Thread(target=_build_all, args=(network,), daemon=True, name="access-map").start()
 
 
 def status() -> dict:

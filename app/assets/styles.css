@@ -125,7 +125,7 @@ details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
   box-sizing: border-box; border-radius: 50%; border: 2px solid; background: #fff; font-size: 12px; line-height: 1;
   margin-right: 6px; flex: none; vertical-align: middle; }
 
-/* research access map (/research/) */
+/* Durham access map (/access-map/) */
 .tab-link { margin-left: auto; align-self: center; font-size: 13px; font-weight: 600; color: var(--accent); text-decoration: none; }
 .tab-link:hover { text-decoration: underline; }
 .blocks-img { image-rendering: pixelated; image-rendering: crisp-edges; }

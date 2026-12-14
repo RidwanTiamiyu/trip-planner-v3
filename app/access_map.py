@@ -1,4 +1,4 @@
-"""Research access map page at /research/: a second Dash app on the same server as the planner.
+"""Durham access map page at /access-map/: a second Dash app on the same server as the planner.
 Colours every ~250 m block of the coverage area by access to everyday places, from the precomputed
 tables in heatmap.py, with a click-a-block card and downloads for GIS / spreadsheets."""
 from datetime import datetime, timedelta
@@ -28,8 +28,8 @@ def _layout(base_layers):
         html.Header(className="header", children=[
             html.H1("Durham access map"),
             html.P(["How long it takes to reach everyday places from every block of Durham and nearby areas "
-                    "(squares of about 250 m), by bus, on foot, by bike and by car. Worked out ahead of time "
-                    "for research and planning. ", html.A("Back to the trip planner", href="/")], className="sub")]),
+                    "(squares of about 250 m), by bus, on foot, by bike and by car. Click any block for its "
+                    "numbers, or download the data below. ", html.A("Back to the trip planner", href="/")], className="sub")]),
         html.Div(className="main", children=[
             html.Div(className="left-col", children=[
                 html.Section(className="panel controls", children=[
@@ -90,9 +90,9 @@ def _status_notice(st: dict):
     if st["phase"] == "ready":
         return None
     if st["phase"] == "failed":
-        return html.Div(f"The research map couldn't be worked out: {st['error']}", className="notice error")
+        return html.Div(f"The access map couldn't be worked out: {st['error']}", className="notice error")
     if st["phase"] == "off":
-        return html.Div("The research map is switched off on this server (HEATMAP=0).", className="notice warn")
+        return html.Div("The access map is switched off on this server (HEATMAP=0).", className="notice warn")
     ready = "; ".join(heatmap.COMBO_LABEL[k] for k in st["ready"]) or "none yet"
     doing = st["combo"] or st["phase"]
     pct = f" ({st['done'] * 100 // st['total']}%)" if st.get("total") else ""
@@ -168,8 +168,8 @@ def _methods(key):
 
 
 def init(server, base_layers, assets_folder: str) -> Dash:
-    app = Dash("research", server=server, url_base_pathname="/research/", assets_folder=assets_folder,
-               title="Durham access map (research)",
+    app = Dash("access_map", server=server, url_base_pathname="/access-map/", assets_folder=assets_folder,
+               title="Durham access map",
                meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}])
     app.layout = lambda: _layout(base_layers)
 
