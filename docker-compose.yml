@@ -11,13 +11,16 @@ services:
       USE_DEM_FOR_ROUTING: "1"
       # routing engine: r5r (fast, default) or r5py (the old one). Change and run `docker compose up -d` to switch.
       ROUTING_ENGINE: r5r
+      # REGION=nc in .env = all of North Carolina (deploy/fetch-nc.sh sets it, with the memory below)
+      REGION: ${REGION:-durham}
+      R5_MAX_MEMORY: ${R5_MAX_MEMORY:-4G}
       # optional free CARTO key for a cleaner light map (put CARTO_KEY=... in .env, never in git)
       CARTO_KEY: ${CARTO_KEY:-}
     volumes:
       # drop a dem.tif here on the server (too big for git); the app picks it up automatically
       - ./data:/app/data
       - r5cache:/root/.cache/r5py
-    mem_limit: 5g
+    mem_limit: ${APP_MEM_LIMIT:-5g}
     logging: &logs   # cap the log file (Docker keeps it forever otherwise)
       driver: json-file
       options: {max-size: "10m", max-file: "3"}

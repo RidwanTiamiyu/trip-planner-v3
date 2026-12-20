@@ -1,6 +1,6 @@
 # Multimodal Trip Planner
 
-A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://github.com/conveyal/r5) that compares bus, bike, walking, driving and ride-hail trips across Durham, NC, and can chain several stops with a different mode per segment. Search by address or click the map (pins show the nearest address); results show travel time, cost (bus fare, gas estimate, ride-hail estimate), transfers, waiting, hills, a hint when walking or biking beats the bus, a link to open the trip in Google Maps, and a share link that reopens the exact trip. Built for research and public-sector evaluation of multimodal accessibility in Durham, NC; swap the data files to run it anywhere with OSM + GTFS coverage.
+A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://github.com/conveyal/r5) that compares bus, bike, walking, driving and ride-hail trips across Durham, NC, and can chain several stops with a different mode per segment. Search by address or click the map (pins show the nearest address); results show travel time, cost (bus fare, gas estimate, ride-hail estimate), transfers, waiting, hills, a hint when walking or biking beats the bus, a link to open the trip in Google Maps, and a share link that reopens the exact trip. Built for research and public-sector evaluation of multimodal accessibility in Durham, NC; one setting (`REGION=nc`) runs it for all of North Carolina, and swapping the data files runs it anywhere with OSM + GTFS coverage.
 
 ![Transit](docs/images/3-transit.png)
 
@@ -10,9 +10,10 @@ A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://
 app/            Dash app: app.py (UI + callbacks), planner.py (trip plans), routing.py (R5 wrapper),
                 schedule.py (GTFS lookups: route names, next bus), geocode.py (address search), slopes.py (DEM slopes)
 data/           durham.osm.pbf, gtfs.zip (GoDurham), dem.tif (USGS 1/3 arc-second, cropped)
-scripts/        clean_gtfs.py, crop_osm.py, update_data.sh (refresh GTFS/OSM)
+scripts/        clean_gtfs.py, crop_osm.py, update_data.sh (refresh GTFS/OSM), fetch_nc.py + slim_osm.py (statewide data)
 deploy/         oracle-setup.sh (one-shot server setup), refresh-gtfs.sh (monthly cron), refresh-osm.sh (yearly cron),
-                fetch-dem.sh (extra DEM tiles)
+                fetch-dem.sh (extra DEM tiles), fetch-nc.sh (switch the site to all of NC and keep its data fresh)
+app/vendor/     r5r.jar (r5r's Java core), carspeed/ (our small fix for driving routes, source included)
 Dockerfile, docker-compose.yml
 ```
 
@@ -44,7 +45,7 @@ care, grocery stores, pharmacies, schools, parks and libraries inside, nearest f
 * One R5 *travel time surface* per spot and mode (`engine_r5r.reach`, the call behind r5r's `isochrone()`): minutes
   from the spot to every ~120 m square of a map grid, always for the full hour. The reach rings (15/30/45/60 min) are
   traced from that grid once (`access.py`), and each place's time is read from the square it sits in. A new spot takes
-  about 0.1-1 s (walk fastest, drive slowest); switching the minutes or place types after that is instant, and so is
+  about 0.1-1 s in Durham (walk fastest, drive slowest; statewide see *All of North Carolina*); switching the minutes or place types after that is instant, and so is
   switching the time for walk/bike/drive (no timetable involved). The last 48 answers are kept in memory.
   Times are the median over a 10-minute departure window.
 * Map: the start is a dark pin; each place type has its own icon and colour.
@@ -74,6 +75,39 @@ noon), walking, biking and driving.
 * `HEATMAP=0` switches it off, `HEATMAP=load` shows only what's already built (never computes);
   `HEATMAP_THREADS` sets the cores used (default: all but one).
 
+## All of North Carolina (`REGION=nc`)
+
+The same app for the whole state: trips anywhere in NC, an area picker (Triangle, Charlotte, Triad, Asheville,
+Wilmington and others) that moves the map and steers address search, and bus schedules from every current NC feed in
+the [Mobility Database](https://mobilitydatabase.org). The Durham access map page stays Durham-only.
+
+* **Data**: `python scripts/fetch_nc.py` downloads the
+  [Geofabrik NC extract](https://download.geofabrik.de/north-america/us/north-carolina.html) (~430 MB, checksum
+  checked), slims it to streets (`scripts/slim_osm.py`, ~160 MB, `data/nc/nc-streets.osm.pbf`), pulls statewide places
+  (`data/nc/places.csv`, ~9,500), and installs every NC GTFS feed in the Mobility Database catalog that isn't retired
+  and still runs at least a week ahead, cleaned, in `data/nc/gtfs/` (what was kept or skipped: `data/nc/schedules.json`).
+  `--map`, `--schedules` or `--places` do one part. It only downloads what changed, and its last line is
+  `CHANGED` or `UNCHANGED`. None of this is in git.
+* **Run**: `REGION=nc R5_MAX_MEMORY=6G python app/app.py`. Windows: `update_and_run.bat`, then type `nc` at the area
+  question (it fetches the data first). The app needs 6-7 GB of RAM, so use a PC with 16 GB.
+* **Measured** (2 cores, 5 GB Java heap): first network build 2.8 min (peak heap 5.1 GB; cached in `data/r5r-nc/`,
+  9 s to load after that). App memory 5.8 GB. Trip searches 0.02-0.13 s; "Compare all" Durham to Raleigh 3.5 s.
+  Background warm-up ~8 min (it pre-builds reach maps for Durham, Raleigh, Charlotte and Greensboro).
+* **Reach maps**: R5 can't make one grid for the whole state (16.7 M squares at the Access tab's zoom; its limit is
+  5 M), so each map covers a box around the start, sized to how far that mode can get in an hour (zoom 10, or 9 for
+  bus and car). Boxes snap to tiles about 32 km wide. The first map in a new tile takes ~15 s while R5 links the grid
+  to the streets; later starting points in that tile take 1-3 s. The 24 most recent linked grids are kept
+  (`R5_LINKAGE_CACHE`, ~20 MB each).
+* **Live server**: after `git pull` and `sudo docker compose up -d --build`, run `sudo bash deploy/fetch-nc.sh`. The
+  first run downloads everything (~15-25 min), sets `REGION=nc`, `R5_MAX_MEMORY=6G` and `APP_MEM_LIMIT=8g` in `.env`
+  and restarts the site. The network build (~5 min) and warm-up follow, then the Durham access map is rebuilt once on
+  the statewide network in the background (`data/heatmap-nc/`, ~45 min). The monthly and yearly refresh jobs switch
+  to `fetch-nc.sh` by themselves. To go back: set `REGION=durham` in `.env` and run `sudo docker compose up -d`.
+* **Gaps**: fares differ by agency, so bus rows say "fare varies" (`TRANSIT_FARE_PER_RIDE` forces one fare). Some
+  agencies have no current feed in the catalog (Dec 2026: Greensboro GTA, Duke Transit, High Point, AppalCART,
+  Wave/UNCW, Mountain Mobility, Greenway), and Fayetteville has none listed: those areas get walk, bike and drive but
+  no buses. Each feed has its own end date; the date picker stops at the latest one.
+
 ## Routing engines
 
 | `ROUTING_ENGINE` | What runs | Notes |
@@ -81,12 +115,23 @@ noon), walking, biking and driving.
 | `r5r` (default) | r5r 2.5.0's Java core on R5 v7.6, from Python via JPype (`app/engine_r5r.py`) | ~13x faster bus planning. No R needed. Downloads the R5 v7.6 jar (65 MB) once into `data/r5r/` |
 | `r5py` | r5py 1.x on R5 v7.5.1 (`app/engine_r5py.py`) | the original engine, kept for comparison |
 
+**Driving routes fix** (`app/vendor/carspeed/`): r5r never sets R5's `carSpeed`, which stays at 2.22 m/s. R5's
+one-route search uses that speed for its guess of the time left, so drives came back slow and on surface streets
+(Durham Station to RTP: 40 min instead of 22; R5's travel time matrix was always right). A 1 KB subclass of r5r's
+itinerary planner sets it to 36.11 m/s (130 km/h, R5's own fallback). Drive times now match the matrix
+(16.7 vs 16, 22.7 vs 22, 6.0 vs 6 min on three Durham trips); walk and bike were not affected. Rebuild it with
+`javac --release 21 -cp app/vendor/r5r/r5r.jar:data/r5r/r5-v7.6-all.jar` and `jar` (see the source file).
+
 Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engine-benchmark.md).
 
 ## Configuration (environment variables)
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `REGION` | `durham` | `nc` runs all of North Carolina from `data/nc/` (see *All of North Carolina*) |
+| `R5_MAX_MEMORY` | `4G` | Java heap for R5 (`6G` statewide) |
+| `APP_MEM_LIMIT` | `5g` | Docker memory cap for the app (`8g` statewide) |
+| `R5_LINKAGE_CACHE` | `24` | Linked reach-map grids R5 keeps (R5's own default is 9) |
 | `DATA_DIR` | `./data` | Folder holding the files below |
 | `OSM_FILE` | `durham.osm.pbf` | OpenStreetMap extract |
 | `GTFS_FILE` | `gtfs.zip` | GTFS feed (cleaned, see below) |
@@ -94,7 +139,7 @@ Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engi
 | `USE_DEM_FOR_ROUTING` | `0` (`1` on the server) | `1` makes R5 itself use elevation for walk/bike travel times (Tobler). Tested: trips 2-4% longer, no speed cost |
 | `HEATMAP` / `HEATMAP_THREADS` | `1` / all cores but one | Durham access map: `0` off, `load` show what's built only; cores used to build it |
 | `TRANSIT_FARE_PER_RIDE` | `0` | Bus fare per ride (GoDurham is fare-free; change if that ends) |
-| `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` | Area the OSM extract covers; clicks and searches outside it are refused politely |
+| `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` (statewide: all of NC) | Area the OSM extract covers; clicks and searches outside it are refused politely |
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |
 | `PHOTON_URL` | `https://photon.komoot.io/api/` | Address search ([Photon](https://github.com/komoot/photon), OpenStreetMap data; fair use, self-host if traffic grows) |
 | `MAP_TILES` | OpenStreetMap standard tiles | Leaflet tile URL template (no key; see the OSM tile policy) |

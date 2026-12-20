@@ -17,8 +17,8 @@ from pathlib import Path
 import numpy as np
 from affine import Affine
 from rasterio import features
+import shapely
 from shapely.geometry import MultiPolygon, Polygon, shape
-from shapely.ops import transform, unary_union
 
 import routing
 
@@ -49,7 +49,10 @@ ZOOM = 10                  # grid squares of ~120 m in Durham
 BAND_STEP = 15             # shade the reach area in 15-minute rings
 MAX_MINUTES = 60           # one search covers the longest choice; 15/30/45 are read from it
 STREET_ONLY = {"WALK", "BICYCLE", "CAR"}  # no timetable involved: same answer at any departure time
-PLACES_PATH = routing.DATA_DIR / "places.csv"
+# Durham's places (always used by the Durham access map); REGION=nc uses the statewide list for this tab
+DURHAM_PLACES_PATH = routing.DATA_DIR / "places.csv"
+_nc_places = routing.NC_DIR / "places.csv"
+PLACES_PATH = _nc_places if routing.REGION == "nc" and _nc_places.exists() else DURHAM_PLACES_PATH
 
 
 def _px(lat: float, lon: float, zoom: int = ZOOM) -> tuple[float, float]:
@@ -79,8 +82,8 @@ def load_places(path: Path = PLACES_PATH) -> list[dict]:
 
 
 PLACES = load_places()
-_PX = np.array([int(p["px"]) for p in PLACES], dtype=np.int64)
-_PY = np.array([int(p["py"]) for p in PLACES], dtype=np.int64)
+_PX = np.array([p["px"] for p in PLACES], dtype=np.float64)  # map-grid position at ZOOM
+_PY = np.array([p["py"] for p in PLACES], dtype=np.float64)
 _PCAT = np.array([p["category"] for p in PLACES])
 
 
@@ -120,19 +123,29 @@ def sq_miles(geom) -> float:
 
 def bands(grid: dict) -> list[dict]:
     """Reach area as rings every 15 minutes up to an hour, from inside out:
-    [{"minutes": 15, "polygon": shapely geom (lon/lat), "leaflet": rings for the map, "sq_mi": area}, ...]"""
-    arr = grid["minutes"]
-    to_ll = Affine(1, 0, grid["west"], 0, 1, grid["north"])
+    [{"minutes": 15, "polygon": shapely geom (lon/lat), "leaflet": rings for the map, "sq_mi": area}, ...]
+    Smooths the square-cell staircase in grid units first (cheap), then in lon/lat with a low-segment buffer:
+    a 60-minute drive statewide (~4,800 sq mi) takes ~1 s instead of ~11."""
+    arr, z = grid["minutes"], grid["zoom"]
+    to_px = Affine(1, 0, grid["west"], 0, 1, grid["north"])
+    cell = 360 / (256 * 2 ** z)  # one grid square, in degrees of longitude
+
+    def to_lonlat(xy):
+        lon, lat = _lonlat(xy[:, 0], xy[:, 1], z)
+        return np.column_stack([lon, lat])
     out = []
     for cut in range(BAND_STEP, MAX_MINUTES + 1, BAND_STEP):
         mask = arr <= cut
         if not mask.any():
             continue
-        polys = [shape(geom) for geom, val in features.shapes(mask.astype(np.uint8), mask=mask, transform=to_ll) if val]
-        merged = unary_union(polys)
-        ll = transform(lambda x, y, z=None: _lonlat(x, y, grid["zoom"]), merged)
-        # smooth the square-cell staircase a little and drop tiny specks
-        sm = ll.buffer(0.0007, join_style=1).buffer(-0.0007, join_style=1).simplify(0.0003)
+        parts = []
+        for geom, val in features.shapes(mask.astype(np.uint8), mask=mask, transform=to_px):
+            if val:
+                g = shape(geom).simplify(0.5)  # half a grid square
+                parts.extend(g.geoms if g.geom_type == "MultiPolygon" else [g])
+        ll = shapely.transform(MultiPolygon([p for p in parts if not p.is_empty]), to_lonlat)
+        d = 0.5 * cell  # close gaps and drop specks smaller than about one square
+        sm = ll.buffer(d, quad_segs=2, join_style=1).buffer(-d, quad_segs=2, join_style=1).simplify(0.25 * cell)
         out.append({"minutes": cut, "polygon": sm, "leaflet": polygon_rings(sm), "sq_mi": sq_miles(sm)})
     return out
 
@@ -144,7 +157,9 @@ def places_within(grid: dict, minutes: int, groups: list[str]) -> list[dict]:
         return []
     arr = grid["minutes"]
     h, w = arr.shape
-    col, row = _PX - grid["west"], _PY - grid["north"]
+    scale = 2 ** (ZOOM - grid["zoom"])  # big statewide reach maps can come back one zoom coarser
+    col = np.floor(_PX / scale).astype(np.int64) - grid["west"]
+    row = np.floor(_PY / scale).astype(np.int64) - grid["north"]
     inside = (col >= 0) & (col < w) & (row >= 0) & (row < h) & np.isin(_PCAT, cats)
     t = np.full(len(PLACES), 255, dtype=np.int64)
     t[inside] = arr[row[inside], col[inside]]

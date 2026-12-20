@@ -36,7 +36,9 @@ SNAP_RADIUS_M = 250      # blocks with no street this close to their centre are 
 MAX_MIN = 60
 CUTS = (15, 30, 45, 60)
 NONE = 255               # "not reachable within MAX_MIN"
-OUT_DIR = routing.DATA_DIR / "heatmap"
+# statewide runs build their own copy (same Durham blocks, bigger street network), so switching back and
+# forth between REGION=durham and nc never throws away the other one
+OUT_DIR = routing.DATA_DIR / ("heatmap-nc" if routing.REGION == "nc" else "heatmap")
 THREADS = int(os.environ.get("HEATMAP_THREADS", max(1, (os.cpu_count() or 2) - 1)))  # leave a core for visitors
 SLICE_S = 1.5            # aim for searches of about this long, then let live requests in
 PAUSE_S = 0.05
@@ -78,6 +80,11 @@ NONE_LEGEND = "rgba({},{},{},{:.2f})".format(*(int(NONE_COLOR[i:i + 2], 16) for 
 MINUTE_BINS = [(5, 700), (15, 550), (30, 450), (45, 350), (60, 250)]
 
 
+# Durham's own places (data/places.csv), even when the planner runs statewide (REGION=nc)
+PLACES = access.load_places(access.DURHAM_PLACES_PATH)
+_PCAT = np.array([p["category"] for p in PLACES])
+
+
 class _State:
     def __init__(self):
         self.lock = threading.Lock()
@@ -94,7 +101,7 @@ STATE = _State()
 # ---------- grid ----------
 
 def _grid_box() -> dict:
-    w, s, e, n = routing.BBOX
+    w, s, e, n = routing.DURHAM_BBOX  # the access map stays Durham's, whatever REGION the planner uses
     x0, y1 = access._px(s, w, ZOOM)
     x1, y0 = access._px(n, e, ZOOM)
     col0, row0 = int(x0), int(y0)
@@ -128,7 +135,7 @@ def _stamp(network, uses_schedule: bool, *parts) -> str:
     if not uses_schedule:
         lines = [ln for ln in lines if not ln.split("|")[0].lower().endswith(".zip")]
     text = "|".join(map(str, (VERSION, ZOOM, SNAP_RADIUS_M, MAX_MIN, network.walk_ms, network.bike_ms,
-                               "\n".join(lines), _md5(access.PLACES_PATH), *parts)))
+                               "\n".join(lines), _md5(access.DURHAM_PLACES_PATH), *parts)))
     return hashlib.sha1(text.encode()).hexdigest()
 
 
@@ -163,8 +170,8 @@ def _blocks(network, box: dict) -> np.ndarray:
 def _compute(network, combo, blat, blon):
     key, label, mode, when, direction = combo
     dep = access.departure_for(when or "weekday_am")
-    plat = np.array([p["lat"] for p in access.PLACES])
-    plon = np.array([p["lon"] for p in access.PLACES])
+    plat = np.array([p["lat"] for p in PLACES])
+    plon = np.array([p["lon"] for p in PLACES])
     table = np.full((len(blat), len(plat)), NONE, dtype=np.uint8)
     n_items = len(blat) if direction == "forward" else len(plat)
     started, i, size = time.time(), 0, 8
@@ -248,7 +255,7 @@ def status() -> dict:
 
 def _place_cols(group: str) -> np.ndarray:
     cats = dict((g, c) for g, _, c in GROUPS)[group]
-    return np.flatnonzero(np.isin(access._PCAT, cats))
+    return np.flatnonzero(np.isin(_PCAT, cats))
 
 
 def measures(key: str, group: str) -> dict | None:
@@ -395,7 +402,7 @@ def block_card(key: str, k: int) -> list[dict]:
         if m is None:
             return []
         t = int(m["nearest"][k])
-        place = access.PLACES[int(m["nearest_place"][k])]["name"] if t < NONE else None
+        place = PLACES[int(m["nearest_place"][k])]["name"] if t < NONE else None
         rows.append({"group": g, "label": label, "nearest": t if t < NONE else None, "place": place,
                      "counts": {c: int(m["counts"][c][k]) for c in CUTS}})
     return rows
@@ -417,7 +424,7 @@ def _frame(key: str):
     with STATE.lock:
         grid = STATE.grid
     cols = {"block_id": grid["keep"], "lat": np.round(grid["lat"], 6), "lon": np.round(grid["lon"], 6)}
-    names = np.array([p["name"] for p in access.PLACES] + [""], dtype=object)
+    names = np.array([p["name"] for p in PLACES] + [""], dtype=object)
     for g, _, _ in GROUPS:
         m = measures(key, g)
         cols[f"{g}_nearest_min"] = pd.array(np.where(m["nearest"] == NONE, None, m["nearest"].astype(object)),
@@ -465,4 +472,4 @@ def methods(key: str) -> dict:
     with STATE.lock:
         meta = dict(STATE.meta.get(key, {}))
         n_blocks = len(STATE.grid["keep"]) if STATE.grid else 0
-    return {"meta": meta, "blocks": n_blocks, "places": len(access.PLACES)}
+    return {"meta": meta, "blocks": n_blocks, "places": len(PLACES)}

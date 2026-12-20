@@ -9,3 +9,4 @@ shapely>=2
 rasterio>=1.4
 gunicorn
 tzdata
+osmium>=4.0  # statewide data: slimming the NC street map, extracting places (scripts/fetch_nc.py)

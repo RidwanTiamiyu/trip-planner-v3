@@ -5,6 +5,8 @@
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$APP_DIR"
+# statewide site (REGION=nc in .env): every NC agency's schedule is refreshed by fetch-nc.sh instead
+if grep -qs '^REGION=nc' .env; then exec bash "$APP_DIR/deploy/fetch-nc.sh" --schedules; fi
 URL="${GTFS_URL:-https://godurham.rideralerts.com/InfoPoint/GTFS-Zip.ashx}"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 echo "== $(date -Is) refresh-gtfs"

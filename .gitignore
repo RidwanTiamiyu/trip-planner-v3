@@ -21,3 +21,12 @@ scripts/benchmark/app_*.json
 # joined elevation file made on the server by deploy/fetch-dem.sh
 data/elevation.tif
 data/heatmap/
+data/heatmap-nc/
+# statewide data (scripts/fetch_nc.py builds all of it)
+data/nc/*.osm.pbf
+data/nc/*.part
+data/nc/raw/
+data/nc/gtfs/
+data/nc/schedules.json
+data/nc/places.csv
+data/r5r-nc/

@@ -1,0 +1,11 @@
+# Data arrives at run time through the ./data volume; keep big downloads and caches out of the image
+data/nc/
+data/r5r/
+data/r5r-nc/
+data/heatmap/
+data/heatmap-nc/
+data/raw/
+data/elevation.tif
+data/dem_n*.tif
+data/*_latest.*
+.git

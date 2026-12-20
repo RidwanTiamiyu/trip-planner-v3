@@ -96,6 +96,25 @@ if errorlevel 1 goto :fail
 > ".requirements.installed" echo %REQHASH%
 :packages_ok
 
+rem ---- which area: Durham (the usual) or all of North Carolina ---------------
+set "REGION=durham"
+if not exist "scripts\fetch_nc.py" goto :region_ok
+echo.
+set "AREA="
+set /p "AREA=Area: press Enter for Durham, or type nc for all of North Carolina (needs 16 GB of RAM): "
+if /i not "%AREA%"=="nc" goto :region_ok
+echo.
+echo Getting the North Carolina road map and bus schedules. The first time is a ~430 MB download
+echo (10 to 30 minutes); after that it only downloads what changed.
+python scripts\fetch_nc.py --map --schedules
+if errorlevel 1 goto :fail
+set "REGION=nc"
+set "R5_MAX_MEMORY=6G"
+rem the Durham access map page is built on the server; skip it here so your PC stays free
+set "HEATMAP=0"
+echo The first statewide start builds the street network: about 3 to 5 minutes.
+:region_ok
+
 rem ---- open the browser once the app answers, then run it -----------------
 start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 300;$i++){try{(New-Object Net.Sockets.TcpClient('127.0.0.1',%PORT%)).Close();Start-Process 'http://127.0.0.1:%PORT%';break}catch{Start-Sleep -Seconds 2}}"
 echo.

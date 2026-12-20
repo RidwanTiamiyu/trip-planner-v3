@@ -213,7 +213,8 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
 
     secs = best["total_time"].total_seconds()
     rides = int(best["num_rides"])
-    cost = TRANSIT_FARE_PER_RIDE * rides
+    # statewide, fares differ by agency (some free, some not): show no total rather than a wrong one
+    cost = None if routing.REGION == "nc" and "TRANSIT_FARE_PER_RIDE" not in os.environ else TRANSIT_FARE_PER_RIDE * rides
     start = pd.Timestamp(opt["departure_time"].iloc[0]).to_pydatetime() if "departure_time" in opt else departure
     leg = {
         "mode": ui_mode, "seconds": secs, "miles": best["distance"] * routing.METERS_TO_MILES, "cost": cost,
@@ -238,7 +239,8 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
             ["Walking" if access == "walk" else "Biking", f"{best['walking_biking_distance'] * routing.METERS_TO_MILES:.1f} mi, "
                                     f"{fmt_dur(best['walking_biking_time'].total_seconds())}"],
             ["Waiting", fmt_dur(best["wait_time"].total_seconds())],
-            ["Fare", "Free (GoDurham is fare-free)" if cost == 0 else fmt_money(cost)],
+            ["Fare", "Varies by agency; check before you ride" if cost is None else
+                     "Free (GoDurham is fare-free)" if cost == 0 else fmt_money(cost)],
         ]
         return leg
 

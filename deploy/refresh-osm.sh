@@ -5,6 +5,8 @@
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$APP_DIR"
+# statewide site (REGION=nc in .env): the NC street map and places are refreshed by fetch-nc.sh instead
+if grep -qs '^REGION=nc' .env; then exec bash "$APP_DIR/deploy/fetch-nc.sh" --map; fi
 URL="${OSM_URL:-https://download.geofabrik.de/north-america/us/north-carolina-latest.osm.pbf}"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 echo "== $(date -Is) refresh-osm"

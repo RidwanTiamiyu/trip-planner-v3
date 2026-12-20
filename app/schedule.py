@@ -29,35 +29,68 @@ def _secs(hms: pd.Series) -> np.ndarray:
 
 
 class Schedule:
-    def __init__(self, gtfs_path: Path):
-        with zipfile.ZipFile(gtfs_path) as z:
-            routes = _read(z, "routes.txt")
-            stops = _read(z, "stops.txt", usecols=["stop_id", "stop_name", "stop_lat", "stop_lon"])
-            trips = _read(z, "trips.txt", usecols=["trip_id", "route_id", "service_id"])
-            st = _read(z, "stop_times.txt", usecols=["trip_id", "stop_id", "departure_time"])
-            self.calendar = _read(z, "calendar.txt")
-            self.calendar_dates = _read(z, "calendar_dates.txt")
+    """One or more GTFS feeds (REGION=nc loads every NC agency). Stop, trip and service ids get a per-feed
+    prefix so agencies can't collide; route ids stay as R5 reports them (for names and colours)."""
 
-        routes = routes.fillna("")
-        self.route_name = dict(zip(routes["route_id"], routes.get("route_short_name", routes["route_id"])))
-        self.route_color = {r: (f"#{c}" if c else "#1f6fd1") for r, c in zip(routes["route_id"], routes.get("route_color", ""))}
+    def __init__(self, gtfs_paths: Path | list[Path]):
+        paths = [gtfs_paths] if isinstance(gtfs_paths, (str, Path)) else list(gtfs_paths)
+        stops_l, st_l, cal_l, cd_l = [], [], [], []
+        self.route_name, self.route_color, self.feeds = {}, {}, []
+        for i, path in enumerate(paths):
+            pre = f"{i}:" if len(paths) > 1 else ""
+            try:
+                with zipfile.ZipFile(path) as z:
+                    agency = _read(z, "agency.txt")
+                    routes = _read(z, "routes.txt").fillna("")
+                    stops = _read(z, "stops.txt", usecols=["stop_id", "stop_name", "stop_lat", "stop_lon"])
+                    trips = _read(z, "trips.txt", usecols=["trip_id", "route_id", "service_id"])
+                    st = _read(z, "stop_times.txt", usecols=["trip_id", "stop_id", "departure_time"])
+                    cal, cd = _read(z, "calendar.txt"), _read(z, "calendar_dates.txt")
+            except Exception:  # one bad feed shouldn't take the rest down
+                log.exception("Skipping unreadable GTFS %s", path)
+                continue
+            for rid, name, color in zip(routes["route_id"], routes.get("route_short_name", routes["route_id"]),
+                                        routes.get("route_color", pd.Series([""] * len(routes)))):
+                self.route_name.setdefault(rid, name or rid)
+                self.route_color.setdefault(rid, f"#{color}" if color else "#1f6fd1")
+            stops["stop_id"] = pre + stops["stop_id"]
+            stops_l.append(stops)
+            st = st.dropna(subset=["departure_time"])
+            st["dep_s"] = _secs(st["departure_time"])
+            st = st.merge(trips, on="trip_id")
+            st["stop_id"], st["service_id"] = pre + st["stop_id"], pre + st["service_id"]
+            st_l.append(st[["stop_id", "service_id", "route_id", "dep_s"]])
+            dates = []
+            for df, col in ((cal, "service_id"), (cd, "service_id")):
+                if not df.empty:
+                    df[col] = pre + df[col]
+            if not cal.empty:
+                cal_l.append(cal); dates += list(cal["start_date"]) + list(cal["end_date"])
+            if not cd.empty:
+                cd_l.append(cd); dates += list(cd["date"])
+            name = agency["agency_name"].iloc[0] if "agency_name" in agency and len(agency) else Path(path).stem
+            self.feeds.append({"agency": name, "file": Path(path).name,
+                               "start": datetime.strptime(min(dates), "%Y%m%d").date() if dates else None,
+                               "end": datetime.strptime(max(dates), "%Y%m%d").date() if dates else None})
 
+        stops = pd.concat(stops_l, ignore_index=True) if stops_l else pd.DataFrame(columns=["stop_id", "stop_name", "stop_lat", "stop_lon"])
         stops["stop_lat"] = stops["stop_lat"].astype(float)
         stops["stop_lon"] = stops["stop_lon"].astype(float)
-        self.stops = stops.set_index("stop_id")
-
-        st = st.dropna(subset=["departure_time"])
-        st["dep_s"] = _secs(st["departure_time"])
-        self.stop_times = st.merge(trips, on="trip_id")[["stop_id", "service_id", "route_id", "dep_s"]]
-
-        dates = []
-        if not self.calendar.empty:
-            dates += list(self.calendar["start_date"]) + list(self.calendar["end_date"])
-        if not self.calendar_dates.empty:
-            dates += list(self.calendar_dates["date"])
-        self.start = datetime.strptime(min(dates), "%Y%m%d").date() if dates else None
-        self.end = datetime.strptime(max(dates), "%Y%m%d").date() if dates else None
-        log.info("GTFS loaded: %d stops, %d stop_times, valid %s to %s", len(self.stops), len(self.stop_times), self.start, self.end)
+        self.stops = stops.drop_duplicates("stop_id").set_index("stop_id")
+        st = pd.concat(st_l, ignore_index=True) if st_l else pd.DataFrame(columns=["stop_id", "service_id", "route_id", "dep_s"])
+        for c in ("stop_id", "service_id", "route_id"):  # categories: ~10x less memory for 1M+ statewide rows
+            st[c] = st[c].astype("category")
+        self.stop_times = st
+        self.calendar = pd.concat(cal_l, ignore_index=True) if cal_l else pd.DataFrame()
+        self.calendar_dates = pd.concat(cd_l, ignore_index=True) if cd_l else pd.DataFrame()
+        starts = [f["start"] for f in self.feeds if f["start"]]
+        ends = [f["end"] for f in self.feeds if f["end"]]
+        self.start = min(starts) if starts else None
+        self.end = max(ends) if ends else None
+        # the date when the first agency's schedule runs out (statewide: some end sooner than others)
+        self.first_end = min(ends) if ends else None
+        log.info("GTFS loaded: %d feed(s), %d stops, %d stop_times, valid %s to %s",
+                 len(self.feeds), len(self.stops), len(self.stop_times), self.start, self.end)
 
     # ------------------------------------------------------------ service calendar
     def services_on(self, d: date) -> set[str]:
@@ -92,6 +125,8 @@ class Schedule:
         if near.empty:
             return None
         st = self.stop_times[self.stop_times["stop_id"].isin(near.index)]
+        st = st.assign(service_id=st["service_id"].astype(str), stop_id=st["stop_id"].astype(str),
+                       route_id=st["route_id"].astype(str))
         midnight = datetime.combine(after.date(), datetime.min.time())
         # include yesterday's service: trips past midnight are listed as 24:xx:xx on the previous day
         found = []

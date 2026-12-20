@@ -29,7 +29,7 @@ log = logging.getLogger("trip-planner")
 # ---------------------------------------------------------------- data (loaded once at startup)
 network = routing.load_network()
 try:
-    sched = schedule.Schedule(routing.GTFS_PATH)
+    sched = schedule.Schedule(routing.GTFS_PATHS)
 except Exception:  # the planner still works without it, just without route names / next-bus hints
     log.exception("Could not read GTFS for schedule lookups")
     sched = None
@@ -50,8 +50,13 @@ def _warm_up():
         for mode in ("TRANSIT_WALK", "TRANSIT_BIKE", "WALK", "BICYCLE", "CAR"):
             planner.plan(network, sched, stops, [mode], dep, "total_time")
         if hasattr(network, "reach"):  # 'What can I reach?' tab: the first grid per mode takes a few seconds
+            # same 60-minute box the tab uses, so these linked grids get reused by real clicks
             for mode in ("WALK", "BICYCLE", "TRANSIT_WALK", "TRANSIT_BIKE", "CAR"):
-                network.reach(stops[0], mode, dep, 15, access.ZOOM)
+                network.reach(stops[0], mode, dep, access.MAX_MINUTES, access.ZOOM)
+            if routing.REGION == "nc":  # statewide: also the biggest other metros, for the commonest modes
+                for lat, lon in ((35.7796, -78.6382), (35.2271, -80.8431), (36.0726, -79.7920)):  # Raleigh, Charlotte, Greensboro
+                    for mode in ("TRANSIT_WALK", "CAR"):
+                        network.reach((lat, lon), mode, dep, access.MAX_MINUTES, access.ZOOM)
         log.info("Warm-up done in %.1f s", time.time() - t0)
     except Exception:  # never let the warm-up take the app down
         log.exception("Warm-up trip failed (the app still works)")
@@ -64,8 +69,36 @@ else:
     heatmap.start(network)
 
 MIN_LON, MIN_LAT, MAX_LON, MAX_LAT = routing.BBOX
-CENTER = {"lat": 35.9940, "lon": -78.8986}
 COVER = [[MIN_LAT, MIN_LON], [MAX_LAT, MAX_LON]]
+STATEWIDE = routing.REGION == "nc"
+# REGION=nc: an area picker moves the map and steers address search; trips work anywhere in the state.
+# (key, label, [[south, west], [north, east]])
+AREAS = [
+    ("triangle", "Triangle (Durham, Raleigh, Chapel Hill)", [[35.62, -79.20], [36.15, -78.45]]),
+    ("charlotte", "Charlotte area (with Concord, Kannapolis)", [[35.00, -81.10], [35.55, -80.45]]),
+    ("triad", "Triad (Greensboro, Winston-Salem, High Point)", [[35.85, -80.45], [36.25, -79.65]]),
+    ("asheville", "Asheville", [[35.45, -82.75], [35.70, -82.40]]),
+    ("wilmington", "Wilmington", [[34.10, -78.00], [34.35, -77.75]]),
+    ("burlington", "Burlington", [[36.03, -79.52], [36.13, -79.38]]),
+    ("rocky_mount", "Rocky Mount", [[35.88, -77.88], [36.02, -77.70]]),
+    ("jacksonville", "Jacksonville", [[34.70, -77.50], [34.82, -77.33]]),
+    ("fayetteville", "Fayetteville (no bus schedule on file)", [[34.95, -79.05], [35.15, -78.80]]),
+    ("state", "All of North Carolina", COVER),
+]
+AREA_BOUNDS = {k: b for k, _, b in AREAS}
+DEFAULT_AREA = "triangle"
+
+
+def area_center(key: str | None) -> dict:
+    (s_, w_), (n_, e_) = AREA_BOUNDS.get(key or DEFAULT_AREA, COVER)
+    return {"lat": (s_ + n_) / 2, "lon": (w_ + e_) / 2}
+
+
+CENTER = area_center(DEFAULT_AREA) if STATEWIDE else {"lat": 35.9940, "lon": -78.8986}
+START_BOUNDS = AREA_BOUNDS[DEFAULT_AREA] if STATEWIDE else COVER
+OUTSIDE_MSG = ("That spot is outside North Carolina." if STATEWIDE else
+               "That spot is outside the area this planner covers. Pick a point inside the outlined box.")
+TITLE = "North Carolina Multimodal Trip Planner" if STATEWIDE else "Durham, NC Multimodal Trip Planner"
 # OpenStreetMap's own tiles: free, no key, fine for light traffic with attribution
 # (https://operations.osmfoundation.org/policies/tiles/). Carto's raster tiles now need an API key.
 TILE_URL = os.environ.get("MAP_TILES", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
@@ -124,10 +157,11 @@ def stop_labels(n):
 def map_component():
     return html.Div(className="map-wrap", children=[
         dl.Map(id="map", center=[CENTER["lat"], CENTER["lon"]], zoom=11, doubleClickZoom=False,
-               viewport={"bounds": COVER, "transition": "fitBounds"}, style={"width": "100%", "height": "100%"},
+               viewport={"bounds": START_BOUNDS, "transition": "fitBounds"}, style={"width": "100%", "height": "100%"},
                children=[
                    base_layers(),
-                   dl.Rectangle(bounds=COVER, fill=False, color="#94a3b8", weight=2, dashArray="6 6", interactive=False),
+                   *([] if STATEWIDE else [dl.Rectangle(bounds=COVER, fill=False, color="#94a3b8", weight=2,
+                                                        dashArray="6 6", interactive=False)]),
                    dl.LayerGroup(id="reach-layer"),
                    dl.LayerGroup(id="route-layer"),
                    dl.LayerGroup(id="pin-layer"),
@@ -159,7 +193,7 @@ def padded_bounds(lats, lons, pad=0.12):
 
 
 # ---------------------------------------------------------------- layout
-app = Dash(__name__, title="Durham Multimodal Trip Planner", suppress_callback_exceptions=True,
+app = Dash(__name__, title=TITLE.replace(", NC", ""), suppress_callback_exceptions=True,
            meta_tags=[{"name": "viewport", "content": "width=device-width, initial-scale=1"}])
 server = app.server
 # Durham access map: its own page at /access-map/ on the same server
@@ -192,6 +226,10 @@ def leg_mode(i):
 
 
 def subtitle():
+    if STATEWIDE:
+        feed = (f" Bus schedules from {len(sched.feeds)} NC transit agencies; each has its own dates (the soonest "
+                f"runs through {planner.fmt_date(sched.first_end, year=True)})." if sched and sched.feeds else "")
+        return f"Compare bus, bike, walking, driving and ride-hail trips anywhere in North Carolina.{feed}"
     feed = f" Bus schedules (GoDurham) on file through {planner.fmt_date(sched.end, year=True)}." if sched else ""
     return ("Compare bus, bike, walking, driving and ride-hail trips within Durham and nearby areas "
             f"(the outlined box on the map).{feed}")
@@ -203,6 +241,7 @@ ACC_MODE_WORDS = {"TRANSIT_WALK": "bus + walking", "TRANSIT_BIKE": "bus + biking
                   "CAR": "car"}
 ACC_WHEN = [("weekday_am", "Weekday 8 AM"), ("saturday", "Saturday noon"), ("now", "Leave now")]
 REACH_COLOR = "#2563eb"
+MAX_PINS = 400  # map pins on the Access tab (statewide drives can reach thousands of places)
 # the starting spot: a dark map pin, unlike any place colour
 START_ICON = {"className": "start-pin", "iconSize": [30, 40], "iconAnchor": [15, 39], "popupAnchor": [0, -36],
               "html": '<svg width="30" height="40" viewBox="0 0 30 40"><path d="M15 39C15 39 28 24 28 14A13 13 0 0 0 2 14'
@@ -247,7 +286,10 @@ def access_panel():
             dcc.Loading(type="circle", delay_show=700, overlay_style={"visibility": "visible", "opacity": 0.55},
                         children=html.Div(id="acc-results", className="results-body", children=html.P(
                             "Pick a starting point (search or click the map) to see everywhere you can get to, "
-                            "and the hospitals, grocery stores and other places inside that area.", className="hint"))),
+                            "and the hospitals, grocery stores and other places inside that area."
+                            + (" The first map in a new part of the state takes about 15 seconds to set up; "
+                               "nearby starting points after that take a second or two." if STATEWIDE else ""),
+                            className="hint"))),
         ]),
     ]
 
@@ -270,7 +312,7 @@ def serve_layout():
         dcc.Interval(id="poll", interval=700, disabled=True),
         dcc.Store(id="view", data="trip"),
         html.Header(className="header", children=[
-            html.H1("Durham, NC Multimodal Trip Planner"),
+            html.H1(TITLE),
             html.P(subtitle(), className="sub")]),
         html.Div(className="main", children=[
           html.Div(className="left-col", children=[
@@ -283,6 +325,12 @@ def serve_layout():
             html.Div(id="access-view", style={"display": "none"}, children=access_panel()),
             html.Div(id="trip-view", children=[
             html.Section(className="panel controls", children=[
+                html.Div(style={} if STATEWIDE else {"display": "none"}, children=[
+                    html.Label("Area", className="lbl"),
+                    dcc.Dropdown(id="area", options=[{"label": lbl, "value": k} for k, lbl, _ in AREAS],
+                                 value=DEFAULT_AREA, clearable=False, searchable=False, className="area-dd"),
+                    html.P("Moves the map and steers address search. Trips can start and end anywhere in NC.",
+                           className="hint")]),
                 *[slot(i) for i in range(MAX_STOPS)],
                 html.Button("+ Add a stop", id="add-stop", n_clicks=0, className="link-btn"),
                 html.Div(id="map-msg", className="msg"),
@@ -296,7 +344,8 @@ def serve_layout():
                     {"label": "Leave now", "value": "now"}, {"label": "Choose a time", "value": "future"}]),
                 html.Div(id="dep-div", style={"display": "none"}, className="dep-row", children=[
                     dcc.DatePickerSingle(id="dep-date", date=today, min_date_allowed=today - timedelta(days=1),
-                                         max_date_allowed=(sched.end if sched else None), display_format="ddd, MMM D"),
+                                         max_date_allowed=((min(sched.end, today + timedelta(days=365)) if STATEWIDE else sched.end)
+                                                           if sched else None), display_format="ddd, MMM D"),
                     dcc.Dropdown(id="dep-hour", options=HOURS, value=8, clearable=False, className="time-dd"),
                     dcc.Dropdown(id="dep-minute", options=MINUTES, value=0, clearable=False, className="time-dd"),
                 ]),
@@ -334,7 +383,8 @@ def serve_layout():
         ]),
         html.Footer(className="footer", children=[
             "Map data © ", html.A("OpenStreetMap contributors", href="https://www.openstreetmap.org/copyright", target="_blank"),
-            ". Bus schedules: GoDurham. Routing: R5 via " + ("r5py" if routing.ENGINE == "r5py" else "r5r") + ". Address search: Photon by komoot. "
+            ". Bus schedules: " + (f"{len(sched.feeds)} NC agencies via the Mobility Database" if STATEWIDE and sched
+                                   else "GoDurham") + ". Routing: R5 via " + ("r5py" if routing.ENGINE == "r5py" else "r5r") + ". Address search: Photon by komoot. "
             "Times and ride-hail fares are estimates."]),
     ])
 
@@ -353,7 +403,8 @@ STOP_IDS = [f"stop-{i}" for i in range(MAX_STOPS)]
     + [Input("add-stop", "n_clicks")] + [Input(f"remove-{i}", "n_clicks") for i in range(2, MAX_STOPS)]
     + [Input("start-over", "n_clicks")],
     [State(s, "value") for s in STOP_IDS] + [State(s, "options") for s in STOP_IDS] + [State("n-stops", "data"),
-                                                                                       State("view", "data")],
+                                                                                       State("view", "data"),
+                                                                                       State("area", "value")],
     prevent_initial_call=True,
 )
 def stops_cb(click, *args):
@@ -386,9 +437,9 @@ def stops_cb(click, *args):
             found = [{"label": f"{lat:.5f}, {lon:.5f}", "value": to_value(lat, lon), "search": q}]
         else:
             found = [{"label": r["label"], "value": to_value(r["lat"], r["lon"]), "search": f"{q} {r['label']}"}
-                     for r in geocode.search(q, routing.BBOX, (CENTER["lat"], CENTER["lon"]))]
+                     for r in geocode.search(q, routing.BBOX, tuple(area_center(args[-1]).values()))]
             if not found and len(q.strip()) >= 3:
-                found = [{"label": f"No matches in the Durham area for “{q}”", "value": "none", "disabled": True, "search": q}]
+                found = [{"label": f"No matches in {routing.AREA_NAME} for “{q}”", "value": "none", "disabled": True, "search": q}]
         opts = list(keep_opts)
         opts[i] = current + [o for o in found if o["value"] not in {c["value"] for c in current}]
         return out(opts)
@@ -405,12 +456,12 @@ def stops_cb(click, *args):
         return out(opts, vals, n - 1, "")
 
     if trig == "map" and click:
-        if args[-1] == "access":
+        if args[-2] == "access":
             raise PreventUpdate  # the reach tab handles map clicks while it is open
         ll = click.get("latlng")
         lat, lon = (ll["lat"], ll["lng"]) if isinstance(ll, dict) else (ll[0], ll[1])
         if not routing.in_coverage(lat, lon):
-            return out(message="That spot is outside the area this planner covers. Pick a point inside the outlined box.")
+            return out(message=OUTSIDE_MSG)
         empty = [i for i in range(n) if not values[i]]
         if not empty:
             return out(message="All stops are filled. Clear one (×) or add a stop to drop a new pin.")
@@ -638,7 +689,8 @@ def compare_table(plans, selected, weight=planner.DEFAULT_WEIGHT_LB):
         elif p["status"] == "no_transit":
             time_txt, cost_txt, note = "No bus", "", "See details"
         else:
-            time_txt, cost_txt = planner.fmt_dur(p["seconds"]), planner.fmt_money(p["cost"])
+            time_txt = planner.fmt_dur(p["seconds"])
+            cost_txt = "fare varies" if p["cost"] is None and STATEWIDE else planner.fmt_money(p["cost"])
             note = "Fastest" if p is fastest else ""
         label = planner.MODE_LABEL[p["modes"][0]]
         kcal = kcal_text(p.get("active"), weight) if p["status"] in ("ok", "no_transit") else ""
@@ -850,10 +902,19 @@ def switch_view(_a, _b):
             {} if access_on else {"display": "none"})
 
 
+@app.callback(Output("map", "viewport", allow_duplicate=True), Input("area", "value"), prevent_initial_call=True)
+def area_cb(area):
+    """Area picker (statewide only): fly the map to that part of the state."""
+    if not STATEWIDE or area not in AREA_BOUNDS:
+        raise PreventUpdate
+    return {"bounds": AREA_BOUNDS[area], "transition": "flyToBounds"}
+
+
 @app.callback(Output("acc-from", "options"), Output("acc-from", "value"), Output("acc-msg", "children"),
               Input("map", "clickData"), Input("acc-from", "search_value"),
-              State("view", "data"), State("acc-from", "value"), State("acc-from", "options"), prevent_initial_call=True)
-def acc_from_cb(click, search, view, value, options):
+              State("view", "data"), State("acc-from", "value"), State("acc-from", "options"), State("area", "value"),
+              prevent_initial_call=True)
+def acc_from_cb(click, search, view, value, options, area):
     """Starting point for the reach tab: typed search, 'lat, lon', or a click on the map."""
     if ctx.triggered_id == "map":
         if view != "access" or not click:
@@ -861,7 +922,7 @@ def acc_from_cb(click, search, view, value, options):
         ll = click.get("latlng")
         lat, lon = (ll["lat"], ll["lng"]) if isinstance(ll, dict) else (ll[0], ll[1])
         if not routing.in_coverage(lat, lon):
-            return no_update, no_update, "That spot is outside the area this planner covers. Pick a point inside the outlined box."
+            return no_update, no_update, OUTSIDE_MSG
         v = to_value(lat, lon)
         return [{"label": geocode.reverse(lat, lon) or f"Pin at {lat:.5f}, {lon:.5f}", "value": v}], v, ""
     q = search or ""
@@ -874,9 +935,9 @@ def acc_from_cb(click, search, view, value, options):
         found = [{"label": f"{lat:.5f}, {lon:.5f}", "value": to_value(lat, lon), "search": q}]
     else:
         found = [{"label": r["label"], "value": to_value(r["lat"], r["lon"]), "search": f"{q} {r['label']}"}
-                 for r in geocode.search(q, routing.BBOX, (CENTER["lat"], CENTER["lon"]))]
+                 for r in geocode.search(q, routing.BBOX, tuple(area_center(area).values()))]
         if not found and len(q.strip()) >= 3:
-            found = [{"label": f"No matches in the Durham area for “{q}”", "value": "none", "disabled": True, "search": q}]
+            found = [{"label": f"No matches in {routing.AREA_NAME} for “{q}”", "value": "none", "disabled": True, "search": q}]
     return current + [o for o in found if o["value"] not in {c["value"] for c in current}], no_update, no_update
 
 
@@ -960,7 +1021,7 @@ def acc_run(_go, origin_v, mode, minutes, when_key, groups, view, options):
     # shorter list reused old markers, and a DivMarker keeps its first icon (the start pin showed a pharmacy).
     pins = [dl.DivMarker(id=f"acc-place-{f['idx']}", position=[f["lat"], f["lon"]], iconOptions=place_icon(f["category"]),
                          children=dl.Tooltip(f"{f['name']} · {f['minutes']} min"))
-            for f in found]
+            for f in found[:MAX_PINS]]  # nearest first; the counts and lists still cover all of them
     pins.append(dl.DivMarker(id="acc-start", position=list(origin), iconOptions=START_ICON, interactive=False, zIndexOffset=1000,
                              children=dl.Tooltip("Start", permanent=True, direction="right", offset=[12, -22],
                                                  className="pin-label")))

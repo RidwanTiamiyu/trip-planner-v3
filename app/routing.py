@@ -33,8 +33,23 @@ DEM_PATH = DATA_DIR / os.environ.get("DEM_FILE", "elevation.tif" if ELEVATION_PA
 # extra elevation tiles (e.g. dem_north.tif from deploy/fetch-dem.sh) are picked up automatically
 DEM_PATHS = [ELEVATION_PATH] if ELEVATION_PATH.exists() else sorted(p for p in DATA_DIR.glob("dem*.tif"))
 
-# area the OSM extract covers (scripts/crop_osm.py): min_lon, min_lat, max_lon, max_lat
-BBOX = tuple(float(v) for v in os.environ.get("COVERAGE_BBOX", "-79.10,35.80,-78.70,36.20").split(","))
+# REGION=durham (default): Durham's street map + GoDurham schedule, all in git.
+# REGION=nc: all of North Carolina: data/nc/nc-streets.osm.pbf + every current agency schedule in data/nc/gtfs/
+#   (both made by scripts/fetch_nc.py, not in git); built into its own network cache, data/r5r-nc/.
+REGION = os.environ.get("REGION", "durham").strip().lower()
+NC_DIR = DATA_DIR / "nc"
+# Durham's box stays fixed: the Durham access map and the Durham-only data are cut to it whatever the region
+DURHAM_BBOX = (-79.10, 35.80, -78.70, 36.20)
+NC_BBOX = (-84.33, 33.84, -75.46, 36.59)
+if REGION == "nc":
+    OSM_PATH = NC_DIR / "nc-streets.osm.pbf"
+    GTFS_PATHS = sorted((NC_DIR / "gtfs").glob("*.zip"))
+else:
+    GTFS_PATHS = [GTFS_PATH]
+# area the street map covers: min_lon, min_lat, max_lon, max_lat
+_bbox_default = NC_BBOX if REGION == "nc" else DURHAM_BBOX
+BBOX = tuple(float(v) for v in os.environ.get("COVERAGE_BBOX", ",".join(map(str, _bbox_default))).split(","))
+AREA_NAME = "North Carolina" if REGION == "nc" else "the Durham area"
 LOCAL_TZ = ZoneInfo(os.environ.get("LOCAL_TZ", "America/New_York"))
 
 
@@ -66,19 +81,25 @@ def dem_available() -> bool:
 
 
 def load_network():
-    """The routing engine with the Durham network loaded. Same .itineraries() interface either way."""
-    for p in (OSM_PATH, GTFS_PATH):
-        if not p.exists():
-            raise FileNotFoundError(f"Missing data file: {p}")
+    """The routing engine with the region's network loaded. Same .itineraries() interface either way."""
+    missing = [p for p in (OSM_PATH, *GTFS_PATHS) if not p.exists()]
+    if missing or not GTFS_PATHS:
+        hint = " Run: python scripts/fetch_nc.py" if REGION == "nc" else ""
+        raise FileNotFoundError(f"Missing data for REGION={REGION}: {missing or 'no bus schedules'}.{hint}")
     dem = DEM_PATH if USE_DEM_FOR_ROUTING and DEM_PATH.exists() else None
+    if dem and REGION == "nc":
+        # the elevation file only covers Durham; at its edge R5 would see fake cliffs, so hills stay off statewide
+        log.info("REGION=nc: not using the Durham-only elevation file for routing")
+        dem = None
     if dem:
         log.info("R5 will use DEM for walk/bike costs: %s", dem)
     if ENGINE == "r5py":
         import engine_r5py as engine
     else:
         import engine_r5r as engine
-    log.info("Routing engine %s: building transport network from %s + %s", engine.Engine.name, OSM_PATH, GTFS_PATH)
-    return engine.Engine(OSM_PATH, [GTFS_PATH], dem, cache_dir=DATA_DIR / "r5r",
+    log.info("Routing engine %s (%s): building transport network from %s + %d schedule file(s)",
+             engine.Engine.name, REGION, OSM_PATH.name, len(GTFS_PATHS))
+    return engine.Engine(OSM_PATH, GTFS_PATHS, dem, cache_dir=DATA_DIR / ("r5r-nc" if REGION == "nc" else "r5r"),
                          walk_kmh=WALK_SPEED_KMH, bike_kmh=BIKE_SPEED_KMH)
 
 
