@@ -19,7 +19,11 @@ def clean(src: str, dst: str):
         if len([r for r in rows if any(c.strip() for c in r)]) <= 1:
             dropped.append(name)
             continue
-        zout.writestr(name, data)
+        # keep each file's original timestamp: the same download then cleans to the same bytes, so the
+        # refresh can tell "nothing changed" (and skip restarting the app)
+        info = zipfile.ZipInfo(name, date_time=zin.getinfo(name).date_time)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        zout.writestr(info, data)
     zout.close()
     return dropped
 

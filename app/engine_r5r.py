@@ -76,10 +76,11 @@ def _r5_jar(cache_dir: Path) -> Path:
     if jar.exists() and _sha256(jar) == R5_JAR_SHA256:
         return jar
     cache_dir.mkdir(parents=True, exist_ok=True)
-    other = cache_dir.parent / "r5r" / jar.name  # statewide (data/r5r-nc): reuse the Durham copy if there is one
-    if other != jar and other.exists() and _sha256(other) == R5_JAR_SHA256:
-        shutil.copyfile(other, jar)
-        return jar
+    for sibling in ("r5r", "r5r-nc", "r5r-check"):  # reuse a copy another mode already downloaded
+        other = cache_dir.parent / sibling / jar.name
+        if other != jar and other.exists() and _sha256(other) == R5_JAR_SHA256:
+            shutil.copyfile(other, jar)
+            return jar
     tmp = jar.with_suffix(".part")
     log.info("Downloading R5 v7.6 (65 MB) from %s", R5_JAR_URL)
     with urllib.request.urlopen(R5_JAR_URL, timeout=300) as r, open(tmp, "wb") as f:

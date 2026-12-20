@@ -86,8 +86,14 @@ the [Mobility Database](https://mobilitydatabase.org). The Durham access map pag
   checked), slims it to streets (`scripts/slim_osm.py`, ~160 MB, `data/nc/nc-streets.osm.pbf`), pulls statewide places
   (`data/nc/places.csv`, ~9,500), and installs every NC GTFS feed in the Mobility Database catalog that isn't retired
   and still runs at least a week ahead, cleaned, in `data/nc/gtfs/` (what was kept or skipped: `data/nc/schedules.json`).
-  `--map`, `--schedules` or `--places` do one part. It only downloads what changed, and its last line is
-  `CHANGED` or `UNCHANGED`. None of this is in git.
+  Agencies whose catalog copy is out of date but who publish a current one themselves are listed in `DIRECT_FEEDS`
+  (Greensboro GTA, from the link Transitland lists). `--map`, `--schedules` or `--places` do one part. It only
+  installs what changed, and its last line is `CHANGED` or `UNCHANGED`. None of this is in git.
+* **Safety for the unattended monthly refresh**: each new or changed schedule is test-loaded in R5 first
+  (`scripts/check_gtfs.py`, ~20 s each: Durham's streets + that one file) and must give at least one usable route.
+  R5 doesn't fail on a broken file, it quietly drops what it can't read, so this is what stops a bad update from
+  silently removing an agency's buses. A file that fails the check, or whose download fails, is skipped and the last
+  good copy is kept while it is still current. Tested with a file missing its stops and one with unreadable times.
 * **Run**: `REGION=nc R5_MAX_MEMORY=6G python app/app.py`. Windows: `update_and_run.bat`, then type `nc` at the area
   question (it fetches the data first). The app needs 6-7 GB of RAM, so use a PC with 16 GB.
 * **Measured** (2 cores, 5 GB Java heap): first network build 2.8 min (peak heap 5.1 GB; cached in `data/r5r-nc/`,
@@ -104,9 +110,10 @@ the [Mobility Database](https://mobilitydatabase.org). The Durham access map pag
   the statewide network in the background (`data/heatmap-nc/`, ~45 min). The monthly and yearly refresh jobs switch
   to `fetch-nc.sh` by themselves. To go back: set `REGION=durham` in `.env` and run `sudo docker compose up -d`.
 * **Gaps**: fares differ by agency, so bus rows say "fare varies" (`TRANSIT_FARE_PER_RIDE` forces one fare). Some
-  agencies have no current feed in the catalog (Dec 2026: Greensboro GTA, Duke Transit, High Point, AppalCART,
-  Wave/UNCW, Mountain Mobility, Greenway), and Fayetteville has none listed: those areas get walk, bike and drive but
-  no buses. Each feed has its own end date; the date picker stops at the latest one.
+  agencies have no current feed in the catalog (Dec 2026: Duke Transit, High Point, AppalCART, Mountain Mobility,
+  Greenway; Wave's old entry expired but its newer one is installed), and Fayetteville has none listed: those areas
+  get walk, bike and drive but no buses. Each feed has its own end date; the date picker stops at the latest one.
+  Drive times are free-flow (no rush-hour traffic).
 
 ## Routing engines
 

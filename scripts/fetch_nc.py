@@ -3,14 +3,16 @@
 
   nc-streets.osm.pbf  North Carolina's streets: Geofabrik's NC OpenStreetMap extract (~430 MB), slimmed to
                       what R5 routes on (ways with a highway tag + turn restrictions, ~160 MB)
-  gtfs/<id>.zip       every NC bus schedule in the MobilityData catalog that is current for at least another
-                      week (cleaned the same way as GoDurham's)
+  gtfs/<id>.zip       every NC bus schedule in the MobilityData catalog (plus DIRECT_FEEDS below) that is
+                      current for at least another week (cleaned the same way as GoDurham's)
   places.csv          everyday places statewide, for the "What can I reach?" tab (scripts/extract_places.py)
   schedules.json      what was found per agency: installed, expired or failed, with dates
 
 usage: python scripts/fetch_nc.py [--map] [--schedules] [--places]   (no flags = all three)
 Prints CHANGED on the last line when something new was installed (deploy/fetch-nc.sh then restarts the app).
-Needs: pip install osmium. Network: download.geofabrik.de, files.mobilitydatabase.org.
+Needs: pip install osmium. Network: download.geofabrik.de, files.mobilitydatabase.org, and each agency's
+schedule link. New or changed schedules are test-loaded in R5 first (scripts/check_gtfs.py); one that fails is
+skipped and the last good copy kept, and so is one whose download fails.
 """
 import csv
 import hashlib
@@ -34,6 +36,11 @@ GEOFABRIK = "https://download.geofabrik.de/north-america/us/north-carolina-lates
 CATALOG = "https://files.mobilitydatabase.org/feeds_v2.csv"
 NC_BBOX = "-84.33,33.84,-75.46,36.59"
 MIN_DAYS_LEFT = 7  # a schedule that runs out within a week isn't worth installing
+# current schedules the catalog doesn't have yet, straight from the agency (same checks as the catalog's).
+# GTA: the catalog's copy ran out in Feb 2025; this is the link Transitland lists as GTA's current one.
+DIRECT_FEEDS = [
+    {"id": "direct-gta", "provider": "Greensboro Transit Agency (GTA)", "urls.latest": "https://trackmygta.com/gtfs"},
+]
 UA = {"User-Agent": "ncat-tml-trip-planner (data refresh)"}
 
 
@@ -106,6 +113,25 @@ def fetch_places() -> bool:
     return changed
 
 
+def r5_loads(zips: list[Path]) -> bool:
+    """True when R5 can build a test network with these schedules and finds routes (scripts/check_gtfs.py)."""
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "check_gtfs.py"), *map(str, zips)])
+    return r.returncode == 0
+
+
+def keep_last_good(dst: Path, cutoff: str, entry: dict, keep: set) -> None:
+    """A download or check failed: keep the copy we already have while it is still current, so an agency's
+    buses don't vanish for a month because its site was down for a moment."""
+    if dst.exists():
+        try:
+            start, end = validity(str(dst))
+        except Exception:
+            return
+        if end and end >= cutoff:
+            keep.add(dst.name)
+            entry.update(status="kept", start=start, end=end, note="new copy failed; kept the last good one")
+
+
 def fetch_schedules() -> bool:
     """Every NC GTFS feed in the MobilityData catalog that isn't retired, deduplicated, cleaned, and current."""
     gtfs_dir = OUT / "gtfs"
@@ -118,13 +144,14 @@ def fetch_schedules() -> bool:
             if r.get("location.country_code") == "US" and r.get("location.subdivision_name") == "North Carolina"
             and r.get("data_type") == "gtfs" and r.get("status") != "deprecated" and r.get("urls.latest")]
     seen, feeds = set(), []
-    for r in sorted(rows, key=lambda r: (r.get("status") != "active", r["id"])):  # prefer "active" duplicates
+    rows = sorted(rows, key=lambda r: (r.get("status") != "active", r["id"])) + DIRECT_FEEDS  # prefer "active"
+    for r in rows:
         key = (r.get("urls.direct_download") or r["urls.latest"]).rstrip("/").lower()
         if key not in seen:
             seen.add(key)
             feeds.append(r)
     cutoff = (date.today() + timedelta(days=MIN_DAYS_LEFT)).strftime("%Y%m%d")
-    report, keep, changed = [], set(), False
+    report, keep, new_files = [], set(), {}
     with tempfile.TemporaryDirectory() as tmp:
         for r in feeds:
             fid, agency = r["id"], r.get("provider", "")
@@ -144,16 +171,31 @@ def fetch_schedules() -> bool:
                     entry["status"] = "installed"
                     dst = gtfs_dir / f"{fid}.zip"
                     if not dst.exists() or md5(dst) != md5(cleaned):
-                        cleaned.replace(dst)
-                        changed = True
+                        new_files[dst.name] = (cleaned, entry)  # installed below, once R5 has loaded it
+                        entry["status"] = "new"
                     keep.add(dst.name)
             except Exception as e:
                 entry.update(status="failed", error=str(e)[:200])
+                keep_last_good(gtfs_dir / f"{fid}.zip", cutoff, entry, keep)
             report.append(entry)
             print(f"  {entry['status']:9} {fid:10} {agency[:50]:50} {entry.get('start', '')}-{entry.get('end', '')}")
-    if not keep:
-        print("schedules: nothing current came back; keeping what we have")
-        return False
+        if not keep:
+            print("schedules: nothing current came back; keeping what we have")
+            return False
+        # R5 test-loads every new or changed schedule on its own (~20 s each, only the ones that changed)
+        if new_files:
+            for name, (cleaned, entry) in list(new_files.items()):
+                if not r5_loads([cleaned]):
+                    del new_files[name]
+                    keep.discard(name)
+                    entry.update(status="failed", error="R5 could not use it (see the log above)")
+                    keep_last_good(gtfs_dir / name, cutoff, entry, keep)
+                    print(f"  {entry['status']:9} {entry['id']:10} R5 could not use the new copy")
+        changed = bool(new_files)
+        for name, (cleaned, entry) in new_files.items():
+            cleaned.replace(gtfs_dir / name)
+            entry["status"] = "installed"
+            print(f"  installed {entry['id']:10} new copy passed the R5 check")
     for old in gtfs_dir.glob("*.zip"):  # retire schedules that dropped out or expired
         if old.name not in keep:
             old.unlink()
