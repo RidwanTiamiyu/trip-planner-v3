@@ -84,15 +84,18 @@ def fetch_map() -> bool:
             and (raw_dir / "map.md5").read_text().strip() == remote_md5:
         print("map: already the latest Geofabrik extract")
         return False
-    print("map: downloading the NC extract (~430 MB)...")
-    tmp = full.with_suffix(".part")
-    if get(GEOFABRIK, tmp) is None or md5(tmp) != remote_md5:
-        print("map: download failed or checksum mismatch; keeping what we have")
-        tmp.unlink(missing_ok=True)
-        return False
-    tmp.replace(full)
-    print("map: slimming to streets...")
-    slim = OUT / "nc-streets.osm.pbf.part"
+    if full.exists() and md5(full) == remote_md5:  # downloaded before, but an earlier run stopped part way
+        print("map: the latest extract is already downloaded")
+    else:
+        print("map: downloading the NC extract (~430 MB)...")
+        tmp = full.with_suffix(".part")
+        if get(GEOFABRIK, tmp) is None or md5(tmp) != remote_md5:
+            print("map: download failed or checksum mismatch; keeping what we have")
+            tmp.unlink(missing_ok=True)
+            return False
+        tmp.replace(full)
+    print("map: slimming to streets (a few minutes)...")
+    slim = OUT / "nc-streets.part.osm.pbf"  # osmium picks the file type from the ending, so keep .osm.pbf last
     subprocess.run([sys.executable, str(ROOT / "scripts" / "slim_osm.py"), str(full), str(slim)], check=True)
     slim.replace(OUT / "nc-streets.osm.pbf")
     (raw_dir / "map.md5").write_text(remote_md5)

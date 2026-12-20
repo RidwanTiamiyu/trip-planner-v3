@@ -25,6 +25,7 @@ data/heatmap-nc/
 # statewide data (scripts/fetch_nc.py builds all of it)
 data/nc/*.osm.pbf
 data/nc/*.part
+data/nc/*.part.osm.pbf
 data/nc/raw/
 data/nc/gtfs/
 data/nc/schedules.json
