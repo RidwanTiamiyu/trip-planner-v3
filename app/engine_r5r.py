@@ -30,6 +30,8 @@ log = logging.getLogger(__name__)
 R5_JAR_URL = "https://github.com/conveyal/r5/releases/download/v7.6/r5-v7.6-all.jar"
 R5_JAR_SHA256 = "8bf56cd06964c42ff4b776977d3c39118692bdf3349dc01959d899ec20fb289e"
 R5R_JAR = Path(__file__).resolve().parent / "vendor" / "r5r" / "r5r.jar"
+# our small fix on top of r5r (source in vendor/carspeed/src): true fastest driving routes, see that file
+CARSPEED_JAR = Path(__file__).resolve().parent / "vendor" / "carspeed" / "carspeed.jar"
 JAVA_MEMORY = os.environ.get("R5_MAX_MEMORY", "4G")
 
 # r5r expands TRANSIT into every vehicle type, as R does: R5 has no route whose type is "TRANSIT"
@@ -153,7 +155,7 @@ class Engine:
             _find_java()
             jpype.startJVM(jpype.getDefaultJVMPath(), f"-Xmx{JAVA_MEMORY}", "-XX:+RestoreMXCSROnJNICalls",
                            "-DR5_VER=7.6.0", "-DR5R_VER=2.5.0",
-                           classpath=[str(r5_jar), str(R5R_JAR)])
+                           classpath=[str(r5_jar), str(R5R_JAR), str(CARSPEED_JAR)])
         from org.ipea.r5r import R5RCore  # noqa: E402  (needs the JVM)
 
         log.info("Loading/building the R5 network (first build takes ~30 s for Durham)")
@@ -190,15 +192,44 @@ class Engine:
             if use_raptor:
                 c.setFastRaptor(True)
                 c.setFastRaptorPerOrigin(False)
-            out = c.detailedItineraries(
-                "o", float(origin[0]), float(origin[1]), "d", float(destination[0]), float(destination[1]),
-                direct, transit, access, egress,
-                departure.strftime("%Y-%m-%d"), departure.strftime("%H:%M:%S"),
-                int(access_min), int(access_min), trip_min, trip_min,
-                False,                         # keep geometry
-                use_raptor or not transit,     # shortest_path: one trip (street modes have one anyway)
-                False)
+            if direct == "CAR" and not transit:  # drives: r5r's planner with the car-speed fix (vendor/carspeed)
+                out = self._drive(c, origin, destination, departure, trip_min)
+            else:
+                out = c.detailedItineraries(
+                    "o", float(origin[0]), float(origin[1]), "d", float(destination[0]), float(destination[1]),
+                    direct, transit, access, egress,
+                    departure.strftime("%Y-%m-%d"), departure.strftime("%H:%M:%S"),
+                    int(access_min), int(access_min), trip_min, trip_min,
+                    False,                         # keep geometry
+                    use_raptor or not transit,     # shortest_path: one trip (street modes have one anyway)
+                    False)
             return self._to_frame(out, departure)
+
+    @staticmethod
+    def _internals(c):
+        """R5RCore's thread pool, routing settings and runProcess (all private), for running r5r's own
+        planners with our changes."""
+        from org.ipea.r5r.Process import R5Process
+        from java.lang import Class
+        k = Class.forName("org.ipea.r5r.R5RCore")
+        pool_f = k.getDeclaredField("r5rThreadPool"); pool_f.setAccessible(True)
+        props_f = k.getDeclaredField("routingProperties"); props_f.setAccessible(True)
+        run_m = k.getDeclaredMethod("runProcess", R5Process.class_); run_m.setAccessible(True)
+        return pool_f.get(c), props_f.get(c), run_m
+
+    def _drive(self, c, origin, destination, departure, trip_min):
+        """One driving route, set up exactly as R5RCore.detailedItineraries does (its default fast planner),
+        but with our subclass of that planner."""
+        from edu.ncat.tml import CarSpeedItineraryPlanner
+        pool, props, run_m = self._internals(c)
+        proc = CarSpeedItineraryPlanner(pool, props)
+        proc.setOrigins(jpype.JArray(jpype.JString)(["o"]), _doubles([origin[0]]), _doubles([origin[1]]))
+        proc.setDestinations(jpype.JArray(jpype.JString)(["d"]), _doubles([destination[0]]), _doubles([destination[1]]))
+        proc.setModes("CAR", "", "", "")  # r5r's order: direct, access, transit, egress
+        proc.setDepartureDateTime(departure.strftime("%Y-%m-%d"), departure.strftime("%H:%M:%S"))
+        proc.setTripDuration(MAX_STREET_MIN, MAX_STREET_MIN, trip_min, trip_min)
+        proc.shortestPathOnly()  # one route (what r5r does for street-only trips with shortest_path)
+        return run_m.invoke(c, proc)
 
     def reach(self, origin, ui_mode: str, departure: datetime, max_min: int, zoom: int = 10) -> dict:
         """Travel time from one point to every square of a map grid (R5's travel time surface, the same

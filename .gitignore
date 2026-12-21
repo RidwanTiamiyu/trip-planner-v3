@@ -21,3 +21,8 @@ scripts/benchmark/app_*.json
 # joined elevation file made on the server by deploy/fetch-dem.sh
 data/elevation.tif
 data/heatmap/
+# statewide data, if the nc-wide branch was ever run on this machine
+data/nc/
+data/r5r-nc/
+data/r5r-check/
+data/heatmap-nc/

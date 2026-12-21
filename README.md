@@ -8,7 +8,8 @@ A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://
 
 ```
 app/            Dash app: app.py (UI + callbacks), planner.py (trip plans), routing.py (R5 wrapper),
-                schedule.py (GTFS lookups: route names, next bus), geocode.py (address search), slopes.py (DEM slopes)
+                schedule.py (GTFS lookups: route names, next bus), geocode.py (address search), slopes.py (DEM slopes),
+                airports.py (airport searches land on the passenger terminal)
 data/           durham.osm.pbf, gtfs.zip (GoDurham), dem.tif (USGS 1/3 arc-second, cropped)
 scripts/        clean_gtfs.py, crop_osm.py, update_data.sh (refresh GTFS/OSM)
 deploy/         oracle-setup.sh (one-shot server setup), refresh-gtfs.sh (monthly cron), refresh-osm.sh (yearly cron),
@@ -80,6 +81,17 @@ noon), walking, biking and driving.
 |---|---|---|
 | `r5r` (default) | r5r 2.5.0's Java core on R5 v7.6, from Python via JPype (`app/engine_r5r.py`) | ~13x faster bus planning. No R needed. Downloads the R5 v7.6 jar (65 MB) once into `data/r5r/` |
 | `r5py` | r5py 1.x on R5 v7.5.1 (`app/engine_r5py.py`) | the original engine, kept for comparison |
+
+**Driving routes fix** (`app/vendor/carspeed/`): r5r never sets R5's `carSpeed`, which stays at 2.22 m/s. R5's
+one-route search uses that speed for its guess of the time left, so drives came back slow and on surface streets
+(Durham Station to RTP: 40 min instead of 22; R5's travel time matrix was always right). A 1 KB subclass of r5r's
+itinerary planner sets it to 36.11 m/s (130 km/h, R5's own fallback), for itineraries only. Drive times now match
+the matrix (16.7 vs 16, 22.7 vs 22, 6.0 vs 6 min on three Durham trips); walk and bike were not affected. Rebuild it
+with `javac --release 21 -cp app/vendor/r5r/r5r.jar:data/r5r/r5-v7.6-all.jar` and `jar` (see the source file).
+
+**Airports**: address search returns an airport as the middle of the airfield, which routes to a runway service
+road. `app/airports.py` swaps it for the passenger terminal(s) of NC's ten airports with passenger flights (RDU
+Terminals 1 and 2 in the Durham area), and a search for a code such as "RDU" or "CLT airport" offers them too.
 
 Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engine-benchmark.md).
 

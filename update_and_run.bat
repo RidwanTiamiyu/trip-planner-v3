@@ -48,6 +48,7 @@ echo Getting the latest code from GitHub...
 git fetch --all --prune
 if errorlevel 1 goto :fail
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD') do set "CUR=%%b"
+:ask_branch
 if defined BRANCH goto :have_branch
 echo.
 echo Branches on GitHub:
@@ -56,6 +57,14 @@ echo.
 set /p "BRANCH=Branch to run, name only, e.g. r5r-engine (press Enter for %CUR%): "
 if not defined BRANCH set "BRANCH=%CUR%"
 :have_branch
+git rev-parse --verify --quiet "origin/%BRANCH%" >nul 2>nul && goto :branch_ok
+git rev-parse --verify --quiet "%BRANCH%" >nul 2>nul && goto :branch_ok
+echo.
+echo There's no branch called "%BRANCH%". Type one of the names listed above, e.g. nc-wide.
+echo Durham or all of North Carolina is the next question, not this one.
+set "BRANCH="
+goto :ask_branch
+:branch_ok
 git checkout "%BRANCH%"
 if errorlevel 1 goto :fail
 git pull --ff-only

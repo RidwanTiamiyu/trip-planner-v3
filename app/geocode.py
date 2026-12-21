@@ -12,6 +12,8 @@ import urllib.parse
 import urllib.request
 from functools import lru_cache
 
+import airports
+
 log = logging.getLogger(__name__)
 
 PHOTON_URL = os.environ.get("PHOTON_URL", "https://photon.komoot.io/api/")
@@ -32,18 +34,26 @@ def label_for(props: dict) -> str:
 
 def parse(payload: dict, bbox) -> list[dict]:
     """Photon GeoJSON -> [{'label', 'lat', 'lon'}], keeping only points inside the coverage box."""
-    min_lon, min_lat, max_lon, max_lat = bbox
     out, seen = [], set()
     for f in payload.get("features", []):
+        props = f.get("properties", {})
+        swap = airports.for_feature(props)  # an airport -> its passenger terminal(s), not the middle of the airfield
+        if swap:
+            _add(out, seen, swap, bbox)
+            continue
         lon, lat = f.get("geometry", {}).get("coordinates", [None, None])[:2]
-        if lat is None or not (min_lat <= lat <= max_lat and min_lon <= lon <= max_lon):
-            continue
-        label = label_for(f.get("properties", {}))
-        if label in seen:
-            continue
-        seen.add(label)
-        out.append({"label": label, "lat": round(lat, 6), "lon": round(lon, 6)})
+        if lat is not None:
+            _add(out, seen, [{"label": label_for(props), "lat": round(lat, 6), "lon": round(lon, 6)}], bbox)
     return out
+
+
+def _add(out: list, seen: set, items: list[dict], bbox) -> None:
+    """Append results that are inside the coverage box and not already listed."""
+    min_lon, min_lat, max_lon, max_lat = bbox
+    for it in items:
+        if it["label"] not in seen and min_lat <= it["lat"] <= max_lat and min_lon <= it["lon"] <= max_lon:
+            seen.add(it["label"])
+            out.append(it)
 
 
 @lru_cache(maxsize=2048)
@@ -77,8 +87,12 @@ def search(query: str, bbox: tuple, focus: tuple) -> list[dict]:
     query = (query or "").strip()
     if len(query) < 3:
         return []
+    out, seen = [], set()
+    _add(out, seen, airports.for_query(query), bbox)  # "RDU", "CLT airport": the terminals first
     try:
-        return parse(json.loads(_fetch(query.lower(), tuple(bbox), tuple(focus))), bbox)
-    except Exception as e:  # network hiccup: no suggestions rather than a crash
+        found = parse(json.loads(_fetch(query.lower(), tuple(bbox), tuple(focus))), bbox)
+    except Exception as e:  # network hiccup: no suggestions (apart from airports) rather than a crash
         log.warning("Geocoder failed for %r: %s", query, e)
-        return []
+        found = []
+    _add(out, seen, found, bbox)
+    return out
