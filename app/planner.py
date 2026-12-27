@@ -37,6 +37,9 @@ MODE_LABEL = {
 }
 COMPARE_ORDER = ["TRANSIT_WALK", "TRANSIT_BIKE", "CAR", "SHARED_RIDE", "BICYCLE", "WALK"]
 TRANSIT_MODES = ("TRANSIT_WALK", "TRANSIT_BIKE")
+# R5 drives on free-flow speeds, so drive and ride-hail times leave out traffic; the app says so.
+NO_TRAFFIC_MODES = ("CAR", "SHARED_RIDE")
+NO_TRAFFIC_FACT = ["Traffic", "Not included. Times assume free-flowing roads, so rush hour can take longer."]
 COLORS = {"walk": "#6b7280", "bike": "#16a34a", "drive": "#7c3aed", "ride": "#ea580c", "bus": "#1f6fd1"}
 GMAPS_TRAVELMODE = {"TRANSIT_WALK": "transit", "TRANSIT_BIKE": "transit", "CAR": "driving",
                     "SHARED_RIDE": "driving", "BICYCLE": "bicycling", "WALK": "walking"}
@@ -354,13 +357,15 @@ def _street_leg(network, o, d, ui_mode, departure, cache=None):
     if ui_mode == "CAR":
         cost = miles / CAR_MPG * GAS_PRICE
         facts.append(["Gas", f"about {fmt_money(cost)} (at ${GAS_PRICE:.2f}/gal and {CAR_MPG:.0f} mpg; parking not included)"])
+        facts.append(NO_TRAFFIC_FACT)
     elif ui_mode == "SHARED_RIDE":
         wait, detour = routing.shared_ride_adjustment()
         drive = secs
         secs += (wait + detour) * 60
         cost = routing.fare(**SHARED_RIDE_PRICING, distance_miles=miles, duration_minutes=secs / 60)
         facts += [["Pickup wait", f"about {wait:.0f} min"], ["Detour for other riders", f"about {detour:.0f} min"],
-                  ["Drive time", fmt_dur(drive)], ["Estimated fare", f"{fmt_money(cost)} (typical Uber/Lyft-style pricing)"]]
+                  ["Drive time", fmt_dur(drive)], NO_TRAFFIC_FACT,
+                  ["Estimated fare", f"{fmt_money(cost)} (typical Uber/Lyft-style pricing)"]]
     else:
         cost = 0.0
         facts += _slope_facts(geoms)

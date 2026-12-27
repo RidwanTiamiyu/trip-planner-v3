@@ -86,7 +86,8 @@ noon), walking, biking and driving.
 one-route search uses that speed for its guess of the time left, so drives came back slow and on surface streets
 (Durham Station to RTP: 40 min instead of 22; R5's travel time matrix was always right). A 1 KB subclass of r5r's
 itinerary planner sets it to 36.11 m/s (130 km/h, R5's own fallback), for itineraries only. Drive times now match
-the matrix (16.7 vs 16, 22.7 vs 22, 6.0 vs 6 min on three Durham trips); walk and bike were not affected. Rebuild it
+the matrix (16.7 vs 16, 22.7 vs 22, 6.0 vs 6 min on three Durham trips); walk and bike were not affected. Drive and
+ride-hail times are still free-flow (no traffic), and the results list and trip details say so. Rebuild it
 with `javac --release 21 -cp app/vendor/r5r/r5r.jar:data/r5r/r5-v7.6-all.jar` and `jar` (see the source file).
 
 **Airports**: address search returns an airport as the middle of the airfield, which routes to a runway service

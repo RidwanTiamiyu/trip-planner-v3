@@ -642,10 +642,11 @@ def compare_table(plans, selected, weight=planner.DEFAULT_WEIGHT_LB):
             note = "Fastest" if p is fastest else ""
         label = planner.MODE_LABEL[p["modes"][0]]
         kcal = kcal_text(p.get("active"), weight) if p["status"] in ("ok", "no_transit") else ""
+        tag = kcal or ("no traffic" if p["status"] == "ok" and p["modes"][0] in planner.NO_TRAFFIC_MODES else "")
         rows.append(html.Div(id={"type": "plan-row", "index": k}, n_clicks=0, role="button",
                              className="row" + (" sel" if k == selected else "") + (" dim" if p["status"] != "ok" else "")
                              + (" pending" if p["status"] == "pending" else ""),
-                             children=[html.Span([label, html.Span(f" · {kcal}", className="row-kcal") if kcal else None],
+                             children=[html.Span([label, html.Span(f" · {tag}", className="row-kcal") if tag else None],
                                                  className="row-mode"),
                                        html.Span(note, className="badge" if note == "Fastest" else "row-note"),
                                        html.Span(time_txt, className="row-time"), html.Span(cost_txt, className="row-cost")]))
