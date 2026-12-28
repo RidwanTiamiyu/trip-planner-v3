@@ -18,7 +18,9 @@ import re
 # IATA code: (name, OpenStreetMap id of the airport area, [(terminal label, lat, lon), ...])
 AIRPORTS = {
     "CLT": ("Charlotte Douglas International Airport", "R21083417", [("terminal", 35.221413, -80.943115)]),
-    "RDU": ("Raleigh-Durham International Airport", "W209063360", [("Terminal 2", 35.877424, -78.79299), ("Terminal 1", 35.874106, -78.790189)]),
+    # RDU: GoTriangle's curb stops "RDU Airport at Terminal 2/1" (Dec 2026 schedule). Better than the road points
+    # used before for both modes: drives end 22 / 133 m away (was 175 / 181 m) and bus trips end at the stop.
+    "RDU": ("Raleigh-Durham International Airport", "W209063360", [("Terminal 2", 35.876036, -78.793056), ("Terminal 1", 35.874489, -78.790445)]),
     "GSO": ("Piedmont Triad International Airport", "R17771422", [("terminal", 36.104707, -79.937216)]),
     "AVL": ("Asheville Regional Airport", "R8994673", [("terminal", 35.434905, -82.537671)]),
     "ILM": ("Wilmington International Airport", "W939180640", [("terminal", 34.266613, -77.910431)]),

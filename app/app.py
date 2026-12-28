@@ -29,7 +29,7 @@ log = logging.getLogger("trip-planner")
 # ---------------------------------------------------------------- data (loaded once at startup)
 network = routing.load_network()
 try:
-    sched = schedule.Schedule(routing.GTFS_PATH)
+    sched = schedule.Schedule(routing.GTFS_PATHS, routing.AGENCIES)
 except Exception:  # the planner still works without it, just without route names / next-bus hints
     log.exception("Could not read GTFS for schedule lookups")
     sched = None
@@ -192,7 +192,8 @@ def leg_mode(i):
 
 
 def subtitle():
-    feed = f" Bus schedules (GoDurham) on file through {planner.fmt_date(sched.end, year=True)}." if sched else ""
+    feed = (f" Bus schedules ({routing.agency_list(sched.agencies)}) on file through "
+            f"{planner.fmt_date(sched.end, year=True)}." if sched else "")
     return ("Compare bus, bike, walking, driving and ride-hail trips within Durham and nearby areas "
             f"(the outlined box on the map).{feed}")
 
@@ -334,7 +335,7 @@ def serve_layout():
         ]),
         html.Footer(className="footer", children=[
             "Map data © ", html.A("OpenStreetMap contributors", href="https://www.openstreetmap.org/copyright", target="_blank"),
-            ". Bus schedules: GoDurham. Routing: R5 via " + ("r5py" if routing.ENGINE == "r5py" else "r5r") + ". Address search: Photon by komoot. "
+            f". Bus schedules: {routing.agency_list(sched.agencies if sched else None)}. Routing: R5 via " + ("r5py" if routing.ENGINE == "r5py" else "r5r") + ". Address search: Photon by komoot. "
             "Times and ride-hail fares are estimates."]),
     ])
 

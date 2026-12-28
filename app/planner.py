@@ -18,8 +18,13 @@ import slopes
 
 log = logging.getLogger(__name__)
 
-# GoDurham has been fare-free since 2020 (currently through June 2027). Set TRANSIT_FARE_PER_RIDE if that changes.
-TRANSIT_FARE_PER_RIDE = float(os.environ.get("TRANSIT_FARE_PER_RIDE", "0"))
+# Bus fares by agency (routing.FEEDS): GoDurham and Chapel Hill Transit are fare-free; GoTriangle is $2.50 a trip,
+# with two transfers within two hours included and a $5 daily cap (gotriangle.org/fare-faqs, Dec 2026).
+AGENCY_FARE = {f["agency"]: f["fare"] for f in routing.FEEDS}
+GOTRIANGLE_RIDES_PER_FARE = 3  # one fare + two transfers
+GOTRIANGLE_DAILY_CAP = 5.00
+# A change of buses with less than this to spare is flagged: schedules assume every bus runs on time.
+TIGHT_TRANSFER_S = int(os.environ.get("TIGHT_TRANSFER_MIN", "3")) * 60
 # Driving: gas only (parking, wear and insurance not included). NC regular was ~$3.08/gal in mid-Nov 2026 during a
 # gas-tax holiday that ended Nov 30 (+41c), so default $3.50; ~25 mpg is a typical car on the road.
 GAS_PRICE = float(os.environ.get("GAS_PRICE_PER_GALLON", "3.50"))
@@ -208,15 +213,16 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
     is_bus = opt["transport_mode"].isin(routing.TRANSIT_SEGMENT_MODES)
 
     lines = [_line(opt.loc[~is_bus, "geometry"], access.title(), COLORS[access])]
-    names = []
     for rid, grp in opt[is_bus].groupby("route_id", sort=False):
         name = f"Bus {sched.route_name.get(str(rid), rid)}" if sched else f"Bus {rid}"
-        names.append(name.replace("Bus ", ""))
         lines.append(_line(grp["geometry"], name, sched.route_color.get(str(rid), COLORS["bus"]) if sched else COLORS["bus"]))
+    rides_df = opt[is_bus]
+    ride_ids = [str(r) for r in rides_df["route_id"]]  # one per ride, in order (a route can be ridden twice)
+    names = [_route_label(sched, r) for r in ride_ids]
 
     secs = best["total_time"].total_seconds()
     rides = int(best["num_rides"])
-    cost = TRANSIT_FARE_PER_RIDE * rides
+    cost, fare_txt = _fare(sched, ride_ids)
     start = pd.Timestamp(opt["departure_time"].iloc[0]).to_pydatetime() if "departure_time" in opt else departure
     leg = {
         "mode": ui_mode, "seconds": secs, "miles": best["distance"] * routing.METERS_TO_MILES, "cost": cost,
@@ -236,19 +242,63 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
             pass
         leg["facts"] = [
             ["When", f"Leave {fmt_clock(start)}, arrive {fmt_clock(start + timedelta(seconds=secs))}"],
-            ["Buses", " then ".join(f"Route {n}" for n in names)],
+            ["Buses", " then ".join(names)],
             ["Transfers", str(int(best["num_transfers"]))],
             ["Walking" if access == "walk" else "Biking", f"{best['walking_biking_distance'] * routing.METERS_TO_MILES:.1f} mi, "
                                     f"{fmt_dur(best['walking_biking_time'].total_seconds())}"],
             ["Waiting", fmt_dur(best["wait_time"].total_seconds())],
-            ["Fare", "Free (GoDurham is fare-free)" if cost == 0 else fmt_money(cost)],
+            ["Fare", fare_txt],
         ]
+        leg["facts"] += _tight_transfers(rides_df, names)
         return leg
 
     # no bus at this time: keep the walk/bike fallback R5 returned, explain why, and find the next bus
     leg["facts"] = [["Distance", f"{best['distance'] * routing.METERS_TO_MILES:.1f} mi"]]
     leg["active"] = _active(**{("bike_s" if access == "bike" else "walk_s"): secs})
     return _no_transit(leg, sched, o, departure, access)
+
+
+def _route_label(sched, rid: str) -> str:
+    """'GoTriangle 700', or 'Route 700' when only one agency is loaded."""
+    if not sched:
+        return rid
+    name = sched.route_name.get(rid, rid)
+    agency = sched.route_agency.get(rid)
+    return f"{agency} {name}" if agency and len(sched.agencies) > 1 else f"Route {name}"
+
+
+def _fare(sched, ride_ids: list[str]) -> tuple[float, str]:
+    """Full adult fare for the rides of one trip, and how to say it."""
+    agencies = [sched.route_agency.get(r, "") if sched else "" for r in ride_ids]
+    gt = [r for r, a in zip(ride_ids, agencies) if a == "GoTriangle"]
+    cost = 0.0
+    if gt:
+        fares = -(-len(gt) // GOTRIANGLE_RIDES_PER_FARE)
+        cost = min(fares * AGENCY_FARE.get("GoTriangle", 0.0), GOTRIANGLE_DAILY_CAP)
+    others = sorted({a for a in agencies if a and a != "GoTriangle" and AGENCY_FARE.get(a, 0.0) == 0})
+    free_txt = f"{routing.agency_list(others)} {'is' if len(others) == 1 else 'are'} fare-free" if others else ""
+    if cost == 0:
+        return 0.0, f"Free ({free_txt})" if free_txt else "Free"
+    express = any(sched.route_name.get(r, "").upper().endswith("X") for r in gt)
+    notes = ["GoTriangle full fare, transfers within 2 hours included"]
+    if express:
+        notes.append("express routes (ending in X) may cost more")
+    if free_txt:
+        notes.append(free_txt)
+    notes.append("free for ages 13 to 18 and 65+ with a GoPass")
+    return cost, f"{fmt_money(cost)} ({'; '.join(notes)})"
+
+
+def _tight_transfers(rides_df, names: list[str]) -> list[list[str]]:
+    """Flag changes of bus with under TIGHT_TRANSFER_S to spare (R5 allows as little as 1 minute)."""
+    out = []
+    waits = [w.total_seconds() for w in rides_df["wait_time"]]
+    for k in range(1, len(waits)):
+        if waits[k] < TIGHT_TRANSFER_S:
+            mins = max(1, round(waits[k] / 60))
+            out.append(["Tight transfer", f"{mins} min to change to {names[k]}. Schedules assume buses run on time; "
+                                          "if the first one is late, you may have to wait for the next bus."])
+    return out
 
 
 def _long_access_leg(network, sched, o, d, ui_mode, departure, criteria, access):
@@ -336,7 +386,7 @@ def _no_transit(leg, sched, o, departure, access):
     if nxt:
         when, stop, route = nxt
         day = "" if when.date() == departure.date() else f" on {fmt_date(when, weekday=True)}"
-        leg["no_transit"] = {"text": f"No buses near your start at this time. Next bus: Route {route} at "
+        leg["no_transit"] = {"text": f"No buses near your start at this time. Next bus: {route} at "
                                      f"{fmt_clock(when)}{day}, from {stop}.", "next": when.isoformat()}
     else:
         leg["no_transit"] = {"text": "No bus service near your start in the next week."}

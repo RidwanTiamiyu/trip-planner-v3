@@ -23,9 +23,65 @@ DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data"))
 # deploy/refresh-osm.sh drops a newer road extract in durham_latest.osm.pbf (untracked); prefer it
 _osm_default = "durham_latest.osm.pbf" if (DATA_DIR / "durham_latest.osm.pbf").exists() else "durham.osm.pbf"
 OSM_PATH = DATA_DIR / os.environ.get("OSM_FILE", _osm_default)
-# deploy/refresh-gtfs.sh drops a newer feed in gtfs_latest.zip (untracked); prefer it over the committed one
-_gtfs_default = "gtfs_latest.zip" if (DATA_DIR / "gtfs_latest.zip").exists() else "gtfs.zip"
-GTFS_PATH = DATA_DIR / os.environ.get("GTFS_FILE", _gtfs_default)
+# Bus schedules (GTFS), one file per agency serving the coverage box. "file" is the stem in data/: git holds
+# <file>.zip, and the monthly refresh (deploy/refresh-gtfs.sh -> scripts/refresh_gtfs.py) saves newer copies as
+# <file>_latest.zip (untracked), which the app prefers. "urls": NCDOT's state GTFS portal first (refreshed by
+# NCDOT), then the agency's own link. Fares are full adult fares per trip, USD.
+FEEDS = [
+    {"agency": "GoDurham", "file": "gtfs", "fare": 0.0,  # fare-free since 2020
+     "urls": ["https://gtfs.transitportal.org/CurrentGTFS/GoDurham_211/GoDurham.zip",
+              "https://godurham.rideralerts.com/InfoPoint/GTFS-Zip.ashx"]},
+    # $2.50 full fare, two transfers within two hours included (gotriangle.org/fare-faqs, Dec 2026)
+    # "join": routes whose back-to-back trips are one bus loop R5 should let riders stay on (scripts/clean_gtfs.py):
+    # the RDU Shuttle runs RTC -> Terminal 1 and Terminal 1 -> Terminal 2 -> RTC as two trips.
+    {"agency": "GoTriangle", "file": "gtfs_gotriangle", "fare": float(os.environ.get("GOTRIANGLE_FARE", "2.50")),
+     "join": ["RDU"],
+     "urls": ["https://gtfs.transitportal.org/CurrentGTFS/GoTriangle_239/GoTriangle.zip",
+              "https://gotriangle.org/gtfs"]},
+    {"agency": "Chapel Hill Transit", "file": "gtfs_chapelhill", "fare": 0.0,  # fare-free since 2002
+     "urls": ["https://gtfs.transitportal.org/CurrentGTFS/Chapel%20Hill%20Transit_205/ChapelHillTransit.zip",
+              "http://mychtransit.org/gtfs"]},
+]
+
+
+def _feed_end(path: Path) -> str:
+    """Last service date in a GTFS zip (YYYYMMDD), '' if unreadable."""
+    import csv
+    import io
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            dates = []
+            if "calendar.txt" in z.namelist():
+                dates += [r["end_date"] for r in csv.DictReader(io.TextIOWrapper(z.open("calendar.txt"), "utf-8-sig"))]
+            if "calendar_dates.txt" in z.namelist():
+                dates += [r["date"] for r in csv.DictReader(io.TextIOWrapper(z.open("calendar_dates.txt"), "utf-8-sig"))]
+        return max(dates) if dates else ""
+    except Exception:
+        return ""
+
+
+def feed_path(feed: dict) -> Path:
+    """The refreshed copy (<file>_latest.zip) unless the one in git runs later (e.g. git got a newer schedule)."""
+    latest, committed = DATA_DIR / f"{feed['file']}_latest.zip", DATA_DIR / f"{feed['file']}.zip"
+    if not latest.exists():
+        return committed
+    if committed.exists() and _feed_end(committed) > _feed_end(latest):
+        return committed
+    return latest
+
+
+GTFS_PATHS = [feed_path(f) for f in FEEDS]
+if os.environ.get("GTFS_FILE"):  # old setting: use this one file only (e.g. a test feed)
+    GTFS_PATHS = [DATA_DIR / os.environ["GTFS_FILE"]]
+GTFS_PATH = GTFS_PATHS[0]  # GoDurham
+AGENCIES = [f["agency"] for f in FEEDS] if not os.environ.get("GTFS_FILE") else ["GoDurham"]
+
+
+def agency_list(names=None) -> str:
+    """'GoDurham, GoTriangle and Chapel Hill Transit'"""
+    names = list(names if names is not None else AGENCIES)
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 # Elevation: one joined file, data/elevation.tif (made by deploy/fetch-dem.sh), when it exists;
 # otherwise the committed data/dem.tif, which only covers south Durham.
 ELEVATION_PATH = DATA_DIR / "elevation.tif"
@@ -67,7 +123,7 @@ def dem_available() -> bool:
 
 def load_network():
     """The routing engine with the Durham network loaded. Same .itineraries() interface either way."""
-    for p in (OSM_PATH, GTFS_PATH):
+    for p in (OSM_PATH, *GTFS_PATHS):
         if not p.exists():
             raise FileNotFoundError(f"Missing data file: {p}")
     dem = DEM_PATH if USE_DEM_FOR_ROUTING and DEM_PATH.exists() else None
@@ -77,8 +133,9 @@ def load_network():
         import engine_r5py as engine
     else:
         import engine_r5r as engine
-    log.info("Routing engine %s: building transport network from %s + %s", engine.Engine.name, OSM_PATH, GTFS_PATH)
-    return engine.Engine(OSM_PATH, [GTFS_PATH], dem, cache_dir=DATA_DIR / "r5r",
+    log.info("Routing engine %s: building transport network from %s + %s", engine.Engine.name, OSM_PATH,
+             ", ".join(p.name for p in GTFS_PATHS))
+    return engine.Engine(OSM_PATH, GTFS_PATHS, dem, cache_dir=DATA_DIR / "r5r",
                          walk_kmh=WALK_SPEED_KMH, bike_kmh=BIKE_SPEED_KMH)
 
 

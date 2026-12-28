@@ -82,7 +82,7 @@ def _layout(base_layers):
         html.Footer(className="footer", children=[
             "Map data © ", html.A("OpenStreetMap contributors", href="https://www.openstreetmap.org/copyright",
                                   target="_blank"),
-            ". Bus schedules: GoDurham. Routing: R5 via r5r. Places: OpenStreetMap; some may be missing or out of date."]),
+            f". Bus schedules: {routing.agency_list()}. Routing: R5 via r5r. Places: OpenStreetMap; some may be missing or out of date."]),
     ])
 
 
@@ -148,7 +148,7 @@ def _methods(key):
         e = d + timedelta(minutes=10)
         clock = lambda t: f"{t.hour % 12 or 12}:{t.minute:02d}"  # noqa: E731  (%-I isn't available on Windows)
         when = (f" Bus times: leaving between {clock(d)} and {clock(e)} {'AM' if e.hour < 12 else 'PM'} on "
-                f"{d:%a %b} {d.day}, {d.year}, using the GoDurham schedule on file.")
+                f"{d:%a %b} {d.day}, {d.year}, using the {routing.agency_list()} schedules on file.")
     hills = "on (climbs slow walkers and bikers; R5's Tobler setting)" if routing.USE_DEM_FOR_ROUTING else "off (flat streets)"
     built = f" This mode was worked out on {meta['built'][:10]} in {meta['seconds'] / 60:.0f} min." if meta else ""
     items = [

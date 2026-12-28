@@ -8,7 +8,7 @@ data/*.tif
 data/*.tiff
 # raw downloads before crop/clean
 data/raw/
-data/gtfs_latest.zip
+data/gtfs*_latest.zip
 data/dem_n*.tif
 data/durham_latest.osm.pbf
 

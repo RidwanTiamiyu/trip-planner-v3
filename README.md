@@ -1,6 +1,6 @@
 # Multimodal Trip Planner
 
-A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://github.com/conveyal/r5) that compares bus, bike, walking, driving and ride-hail trips across Durham, NC, and can chain several stops with a different mode per segment. Search by address or click the map (pins show the nearest address); results show travel time, cost (bus fare, gas estimate, ride-hail estimate), transfers, waiting, hills, a hint when walking or biking beats the bus, a link to open the trip in Google Maps, and a share link that reopens the exact trip. Built for research and public-sector evaluation of multimodal accessibility in Durham, NC; swap the data files to run it anywhere with OSM + GTFS coverage.
+A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://github.com/conveyal/r5) that compares bus (GoDurham, GoTriangle, Chapel Hill Transit), bike, walking, driving and ride-hail trips across Durham, NC, and nearby areas, and can chain several stops with a different mode per segment. Search by address or click the map (pins show the nearest address); results show travel time, cost (bus fare, gas estimate, ride-hail estimate), transfers, waiting, hills, a hint when walking or biking beats the bus, a link to open the trip in Google Maps, and a share link that reopens the exact trip. Built for research and public-sector evaluation of multimodal accessibility in Durham, NC; swap the data files to run it anywhere with OSM + GTFS coverage.
 
 ![Transit](docs/images/3-transit.png)
 
@@ -10,8 +10,8 @@ A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://
 app/            Dash app: app.py (UI + callbacks), planner.py (trip plans), routing.py (R5 wrapper),
                 schedule.py (GTFS lookups: route names, next bus), geocode.py (address search), slopes.py (DEM slopes),
                 airports.py (airport searches land on the passenger terminal)
-data/           durham.osm.pbf, gtfs.zip (GoDurham), dem.tif (USGS 1/3 arc-second, cropped)
-scripts/        clean_gtfs.py, crop_osm.py, update_data.sh (refresh GTFS/OSM)
+data/           durham.osm.pbf, bus schedules gtfs.zip (GoDurham), gtfs_gotriangle.zip, gtfs_chapelhill.zip, dem.tif (USGS 1/3 arc-second, cropped)
+scripts/        clean_gtfs.py, refresh_gtfs.py + check_gtfs.py (monthly schedule refresh), crop_osm.py, update_data.sh (refresh GTFS/OSM)
 deploy/         oracle-setup.sh (one-shot server setup), refresh-gtfs.sh (monthly cron), refresh-osm.sh (yearly cron),
                 fetch-dem.sh (extra DEM tiles)
 Dockerfile, docker-compose.yml
@@ -102,11 +102,12 @@ Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engi
 |---|---|---|
 | `DATA_DIR` | `./data` | Folder holding the files below |
 | `OSM_FILE` | `durham.osm.pbf` | OpenStreetMap extract |
-| `GTFS_FILE` | `gtfs.zip` | GTFS feed (cleaned, see below) |
+| `GTFS_FILE` | (unset) | Use this one GTFS file instead of the three agencies in `routing.FEEDS` (e.g. a test feed) |
 | `DEM_FILE` | `elevation.tif` if present, else `dem.tif` | Elevation GeoTIFF; optional, slope warnings are skipped if missing |
 | `USE_DEM_FOR_ROUTING` | `0` (`1` on the server) | `1` makes R5 itself use elevation for walk/bike travel times (Tobler). Tested: trips 2-4% longer, no speed cost |
 | `HEATMAP` / `HEATMAP_THREADS` | `1` / all cores but one | Durham access map: `0` off, `load` show what's built only; cores used to build it |
-| `TRANSIT_FARE_PER_RIDE` | `0` | Bus fare per ride (GoDurham is fare-free; change if that ends) |
+| `GOTRIANGLE_FARE` | `2.50` | GoTriangle full fare per trip (GoDurham and Chapel Hill Transit are fare-free; fares live in `routing.FEEDS`) |
+| `TIGHT_TRANSFER_MIN` | `3` | Changes of bus with less time than this to spare get a "Tight transfer" warning |
 | `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` | Area the OSM extract covers; clicks and searches outside it are refused politely |
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |
 | `PHOTON_URL` | `https://photon.komoot.io/api/` | Address search ([Photon](https://github.com/komoot/photon), OpenStreetMap data; fair use, self-host if traffic grows) |
@@ -120,7 +121,9 @@ Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engi
 
 ## Data
 
-* **GTFS**: GoDurham publishes its feed at the link on their [developer resources page](https://godurhamtransit.org/developer-resources). Feeds are only valid for a few months. On the server, `deploy/refresh-gtfs.sh` runs monthly (cron): it downloads the feed, cleans it with `scripts/clean_gtfs.py` (R5 rejects empty tables), checks it covers the coming week, saves it as `data/gtfs_latest.zip` (preferred over the committed `gtfs.zip`) and restarts the app. If a date falls outside the feed, the app says so instead of failing.
+* **GTFS**: three agencies serve the coverage box, listed in `routing.FEEDS`: GoDurham (`data/gtfs.zip`), GoTriangle (`data/gtfs_gotriangle.zip`) and Chapel Hill Transit (`data/gtfs_chapelhill.zip`). R5 merges them into one network, so a trip can change from one agency's bus to another's (e.g. GoDurham 6, then GoTriangle 705 to the Regional Transit Center, then the RDU Shuttle). Stops outside the box have no streets in our map, so nobody boards or leaves there, but buses still run through them. Each schedule is only valid for a few months. On the server, `deploy/refresh-gtfs.sh` runs monthly (cron) and calls `scripts/refresh_gtfs.py` inside the app image: for each agency it downloads the schedule from NCDOT's state GTFS portal (`gtfs.transitportal.org`, the agency's own link as a fallback), cleans it with `scripts/clean_gtfs.py`, checks it covers the coming week, test-loads a changed one in R5 (`scripts/check_gtfs.py`), saves it as `data/<file>_latest.zip` (preferred over the copy in git unless the git copy runs later) and restarts the app only if something changed. A failed download or a schedule R5 can't use is skipped and the current copy stays. If a date falls outside the schedules, the app says so instead of failing; the date picker stops at the first agency's end date.
+* **Stay-on-the-bus joins**: R5 doesn't let riders stay on a bus between two trips it runs back to back (GTFS `block_id`). GoTriangle's RDU Shuttle is one loop split into RTC -> Terminal 1 and Terminal 1 -> Terminal 2 -> RTC, so without help R5 had riders for Terminal 2 get off at Terminal 1 and walk ~870 m. `clean_gtfs.py` joins those trips for the routes named under `"join"` in `routing.FEEDS` (only `RDU` for now): same route, same bus, meeting at the same stop within 5 minutes; times unchanged and shapes joined.
+* **Fares and transfers**: GoDurham and Chapel Hill Transit are fare-free; GoTriangle is $2.50 full fare with two transfers within two hours included and a $5 daily cap (youth 13 to 18 and seniors 65+ ride free with a GoPass). Express routes (names ending in X) may cost more; the app says so when one is used. R5 needs at least 1 minute between arriving at a stop and boarding the next bus; changes with less than `TIGHT_TRANSFER_MIN` to spare are flagged, since schedules assume buses run on time.
 * **OSM**: `scripts/crop_osm.py` cuts the [Geofabrik North Carolina extract](https://download.geofabrik.de/north-america/us/north-carolina.html) down to a Durham bounding box (`-79.10, 35.80, -78.70, 36.20`).
 * **DEM**: USGS 3DEP 1/3 arc-second tile `n36w079`, cropped to the same box (committed as `data/dem.tif`). It stops at 36.0 N and 79.0 W; run `sudo bash deploy/fetch-dem.sh` on the server once: it adds tiles `n37w079`, `n36w080` and `n37w080` and joins everything into one file, `data/elevation.tif` (untracked), which the app then uses instead of `dem.tif`.
 
@@ -133,7 +136,7 @@ R5 keeps the whole network in JVM memory, so the app needs an always-on box with
 1. Create an Always Free account, then a **VM.Standard.A1.Flex** instance (Ubuntu 24.04, 2 OCPU, 12 GB).
 2. In the instance's VCN security list, add an ingress rule for TCP port 80.
 3. (Optional, recommended) Get a free name at https://www.duckdns.org and point it at the server's public IP. Some ISP filters block bare-IP `http` sites.
-4. SSH in and run `DOMAIN=<name>.duckdns.org bash deploy/oracle-setup.sh` (leave `DOMAIN` off for plain http). It installs Docker, opens ports 80/443, clones this repo (`REPO_URL`/`BRANCH` to change which), starts the app behind Caddy (automatic HTTPS), and adds a 6-hourly keep-alive plus the monthly GTFS refresh.
+4. SSH in and run `DOMAIN=<name>.duckdns.org bash deploy/oracle-setup.sh` (leave `DOMAIN` off for plain http). It installs Docker, opens ports 80/443, clones this repo (`REPO_URL`/`BRANCH` to change which), starts the app behind Caddy (automatic HTTPS), and adds a 6-hourly keep-alive plus the monthly bus-schedule refresh (all three agencies).
 5. Open `https://<name>.duckdns.org` (or `http://<public ip>`).
 
 Update later by re-running the setup script (it pulls, rebuilds and keeps your domain).

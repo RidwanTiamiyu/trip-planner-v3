@@ -1,28 +1,19 @@
 #!/usr/bin/env bash
-# Monthly (cron, set up by oracle-setup.sh): fetch the latest GoDurham GTFS feed. If it is valid and
-# different from what the app uses, save it as data/gtfs_latest.zip (untracked, so `git pull` stays clean),
-# clear R5's cache and restart the app. A broken or expired download is ignored and the old feed stays.
+# Monthly (cron, set up by oracle-setup.sh), and once after a deploy that adds an agency: refresh every agency's
+# bus schedule (GoDurham, GoTriangle, Chapel Hill Transit; list in app/routing.py FEEDS) from NCDOT's state GTFS
+# portal, inside the app image (scripts/refresh_gtfs.py). New schedules are cleaned, checked to cover the coming
+# week and test-loaded in R5 before they're saved as data/<file>_latest.zip (untracked, so `git pull` stays
+# clean); anything that fails is skipped and the current copy stays. Restarts the app only when something changed
+# (R5 then rebuilds its network, ~1 min, and the access map redoes its two bus layers in the background).
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$APP_DIR"
-URL="${GTFS_URL:-https://godurham.rideralerts.com/InfoPoint/GTFS-Zip.ashx}"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 echo "== $(date -Is) refresh-gtfs"
-
-curl -fsSL --retry 3 -o "$tmp/raw.zip" "$URL"
-# clean (drop empty tables R5 rejects) and check it still covers the coming week, inside the app image
-docker run --rm -v "$tmp:/work" trip-planner:latest python -c "
-import sys, datetime; sys.path.insert(0, 'scripts')
-from clean_gtfs import clean, validity
-clean('/work/raw.zip', '/work/gtfs.zip')
-start, end = validity('/work/gtfs.zip')
-print('feed valid', start, 'to', end)
-sys.exit(0 if end and end >= (datetime.date.today() + datetime.timedelta(days=7)).strftime('%Y%m%d') else 1)
-" || { echo "new feed missing or expiring; keeping the current one"; exit 0; }
-
-current="data/gtfs_latest.zip"; [ -f "$current" ] || current="data/gtfs.zip"
-if cmp -s "$tmp/gtfs.zip" "$current"; then echo "no change"; exit 0; fi
-cp "$tmp/gtfs.zip" data/gtfs_latest.zip
-echo "new feed installed; rebuilding R5 network"
-docker compose -f "$APP_DIR/docker-compose.yml" exec -T trip-planner sh -c 'rm -rf /root/.cache/r5py/*' || true
-docker compose -f "$APP_DIR/docker-compose.yml" restart trip-planner
+log="$(mktemp)"; trap 'rm -f "$log"' EXIT
+if ! docker run --rm -v "$APP_DIR/data:/app/data" trip-planner:latest python scripts/refresh_gtfs.py | tee "$log"; then
+  echo "refresh script failed; keeping the current schedules"; exit 0
+fi
+if [ "$(tail -n 1 "$log")" = "CHANGED" ]; then
+  echo "new schedule(s) installed; restarting the app"
+  docker compose -f "$APP_DIR/docker-compose.yml" restart trip-planner
+fi

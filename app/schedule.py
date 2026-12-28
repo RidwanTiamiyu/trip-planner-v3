@@ -29,35 +29,74 @@ def _secs(hms: pd.Series) -> np.ndarray:
 
 
 class Schedule:
-    def __init__(self, gtfs_path: Path):
-        with zipfile.ZipFile(gtfs_path) as z:
-            routes = _read(z, "routes.txt")
-            stops = _read(z, "stops.txt", usecols=["stop_id", "stop_name", "stop_lat", "stop_lon"])
-            trips = _read(z, "trips.txt", usecols=["trip_id", "route_id", "service_id"])
-            st = _read(z, "stop_times.txt", usecols=["trip_id", "stop_id", "departure_time"])
-            self.calendar = _read(z, "calendar.txt")
-            self.calendar_dates = _read(z, "calendar_dates.txt")
+    """One or more GTFS feeds (one per agency). Stop and service ids get a per-feed prefix so agencies can't
+    collide; route ids stay as R5 reports them (for names, colours and which agency runs a route).
+    start: when the first agency's schedule starts; end: when the first one runs out, so dates up to end have
+    every agency's buses."""
 
-        routes = routes.fillna("")
-        self.route_name = dict(zip(routes["route_id"], routes.get("route_short_name", routes["route_id"])))
-        self.route_color = {r: (f"#{c}" if c else "#1f6fd1") for r, c in zip(routes["route_id"], routes.get("route_color", ""))}
+    def __init__(self, gtfs_paths: Path | list[Path], agencies: list[str] | None = None):
+        paths = [gtfs_paths] if isinstance(gtfs_paths, (str, Path)) else list(gtfs_paths)
+        stops_l, st_l, cal_l, cd_l = [], [], [], []
+        self.route_name, self.route_color, self.route_agency, self.feeds = {}, {}, {}, []
+        for i, path in enumerate(paths):
+            pre = f"{i}:" if len(paths) > 1 else ""
+            try:
+                with zipfile.ZipFile(path) as z:
+                    agency = _read(z, "agency.txt")
+                    routes = _read(z, "routes.txt").fillna("")
+                    stops = _read(z, "stops.txt", usecols=["stop_id", "stop_name", "stop_lat", "stop_lon"])
+                    trips = _read(z, "trips.txt", usecols=["trip_id", "route_id", "service_id"])
+                    st = _read(z, "stop_times.txt", usecols=["trip_id", "stop_id", "departure_time"])
+                    cal, cd = _read(z, "calendar.txt"), _read(z, "calendar_dates.txt")
+            except Exception:  # one bad feed shouldn't take the others down
+                log.exception("Skipping unreadable GTFS %s", path)
+                continue
+            name = (agencies[i] if agencies and i < len(agencies) else
+                    agency["agency_name"].iloc[0] if "agency_name" in agency and len(agency) else Path(path).stem)
+            short = routes["route_short_name"] if "route_short_name" in routes else routes["route_id"]
+            color = routes["route_color"] if "route_color" in routes else pd.Series([""] * len(routes))
+            for rid, rname, rcolor in zip(routes["route_id"], short, color):
+                self.route_name.setdefault(rid, rname or rid)
+                self.route_color.setdefault(rid, f"#{rcolor}" if rcolor else "#1f6fd1")
+                self.route_agency.setdefault(rid, name)
+            stops["stop_id"] = pre + stops["stop_id"]
+            stops_l.append(stops)
+            st = st.dropna(subset=["departure_time"])
+            st["dep_s"] = _secs(st["departure_time"])
+            st = st.merge(trips, on="trip_id")
+            st["stop_id"], st["service_id"] = pre + st["stop_id"], pre + st["service_id"]
+            st_l.append(st[["stop_id", "service_id", "route_id", "dep_s"]])
+            dates = []
+            for df in (cal, cd):
+                if not df.empty:
+                    df["service_id"] = pre + df["service_id"]
+            if not cal.empty:
+                cal_l.append(cal)
+                dates += list(cal["start_date"]) + list(cal["end_date"])
+            if not cd.empty:
+                cd_l.append(cd)
+                dates += list(cd["date"])
+            self.feeds.append({"agency": name, "file": Path(path).name,
+                               "start": datetime.strptime(min(dates), "%Y%m%d").date() if dates else None,
+                               "end": datetime.strptime(max(dates), "%Y%m%d").date() if dates else None})
 
+        stops = pd.concat(stops_l, ignore_index=True) if stops_l else pd.DataFrame(
+            columns=["stop_id", "stop_name", "stop_lat", "stop_lon"])
         stops["stop_lat"] = stops["stop_lat"].astype(float)
         stops["stop_lon"] = stops["stop_lon"].astype(float)
-        self.stops = stops.set_index("stop_id")
-
-        st = st.dropna(subset=["departure_time"])
-        st["dep_s"] = _secs(st["departure_time"])
-        self.stop_times = st.merge(trips, on="trip_id")[["stop_id", "service_id", "route_id", "dep_s"]]
-
-        dates = []
-        if not self.calendar.empty:
-            dates += list(self.calendar["start_date"]) + list(self.calendar["end_date"])
-        if not self.calendar_dates.empty:
-            dates += list(self.calendar_dates["date"])
-        self.start = datetime.strptime(min(dates), "%Y%m%d").date() if dates else None
-        self.end = datetime.strptime(max(dates), "%Y%m%d").date() if dates else None
-        log.info("GTFS loaded: %d stops, %d stop_times, valid %s to %s", len(self.stops), len(self.stop_times), self.start, self.end)
+        self.stops = stops.drop_duplicates("stop_id").set_index("stop_id")
+        self.stop_times = pd.concat(st_l, ignore_index=True) if st_l else pd.DataFrame(
+            columns=["stop_id", "service_id", "route_id", "dep_s"])
+        self.calendar = pd.concat(cal_l, ignore_index=True) if cal_l else pd.DataFrame()
+        self.calendar_dates = pd.concat(cd_l, ignore_index=True) if cd_l else pd.DataFrame()
+        starts = [f["start"] for f in self.feeds if f["start"]]
+        ends = [f["end"] for f in self.feeds if f["end"]]
+        self.start = min(starts) if starts else None
+        self.end = min(ends) if ends else None
+        self.agencies = [f["agency"] for f in self.feeds]
+        log.info("GTFS loaded: %s; %d stops, %d stop_times; in range %s to %s",
+                 ", ".join(f"{f['agency']} ({f['start']} to {f['end']})" for f in self.feeds),
+                 len(self.stops), len(self.stop_times), self.start, self.end)
 
     # ------------------------------------------------------------ service calendar
     def services_on(self, d: date) -> set[str]:
@@ -87,7 +126,7 @@ class Schedule:
 
     def next_departure(self, lat: float, lon: float, after: datetime, days_ahead: int = 7, radius_m: float = NEARBY_STOP_M):
         """First bus departure from any stop within walking distance of (lat, lon) at or after `after`.
-        Returns (datetime, stop_name, route_name) or None."""
+        Returns (datetime, stop_name, route label like "GoTriangle 800" or "Route 5") or None."""
         near = self.stops_near(lat, lon, radius_m)
         if near.empty:
             return None
@@ -108,4 +147,7 @@ class Schedule:
         if not found:
             return None
         when, row = min(found, key=lambda t: t[0])
-        return when, self.stops.loc[row["stop_id"], "stop_name"], self.route_name.get(row["route_id"], row["route_id"])
+        name = self.route_name.get(row["route_id"], row["route_id"])
+        agency = self.route_agency.get(row["route_id"])
+        label = f"{agency} {name}" if agency and len(self.feeds) > 1 else f"Route {name}"  # 'GoTriangle 800'
+        return when, self.stops.loc[row["stop_id"], "stop_name"], label
