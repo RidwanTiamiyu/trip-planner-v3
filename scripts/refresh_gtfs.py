@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Monthly bus-schedule refresh for every agency in routing.FEEDS (run by deploy/refresh-gtfs.sh, inside the app
-image). For each agency: download from NCDOT's state GTFS portal (or the agency's own link if that fails), clean
+image). For each agency: download from the agency's own link (NCDOT's state GTFS portal as a fallback), clean
 it (scripts/clean_gtfs.py, including any "stay on the bus" joins), and check it still covers the coming week. A
 schedule that changed is test-loaded in R5 (scripts/check_gtfs.py) before it is saved as data/<file>_latest.zip
 (untracked; the app prefers it over the copy in git). A failed download, an expiring schedule or one R5 can't
@@ -9,6 +9,8 @@ use is skipped and the current copy stays, so one agency's bad day can't take th
 usage: python scripts/refresh_gtfs.py        Prints CHANGED on the last line when something new was installed.
 """
 import hashlib
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -73,7 +75,11 @@ def refresh_one(feed: dict, tmp: Path, cutoff: str) -> bool:
         print(f"  {name}: R5 could not use the new schedule; keeping {current.name}")
         return False
     dst = routing.DATA_DIR / f"{feed['file']}_latest.zip"
-    cleaned.replace(dst)
+    # copy next to the destination first, then swap in one step: the temp folder can be on another disk
+    # (in Docker it is), where a plain rename fails with "Invalid cross-device link"
+    part = dst.with_name(dst.name + ".part")
+    shutil.copyfile(cleaned, part)
+    os.replace(part, dst)
     print(f"  {name}: installed new schedule {start} to {end} as {dst.name}")
     return True
 

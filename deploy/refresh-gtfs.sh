@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Monthly (cron, set up by oracle-setup.sh), and once after a deploy that adds an agency: refresh every agency's
-# bus schedule (GoDurham, GoTriangle, Chapel Hill Transit; list in app/routing.py FEEDS) from NCDOT's state GTFS
-# portal, inside the app image (scripts/refresh_gtfs.py). New schedules are cleaned, checked to cover the coming
+# bus schedule (GoDurham, GoTriangle, Chapel Hill Transit; list in app/routing.py FEEDS) from the agency's own
+# link (NCDOT's state GTFS portal as a fallback), inside the app image (scripts/refresh_gtfs.py). New schedules are cleaned, checked to cover the coming
 # week and test-loaded in R5 before they're saved as data/<file>_latest.zip (untracked, so `git pull` stays
 # clean); anything that fails is skipped and the current copy stays. Restarts the app only when something changed
 # (R5 then rebuilds its network, ~1 min, and the access map redoes its two bus layers in the background).

@@ -25,22 +25,22 @@ _osm_default = "durham_latest.osm.pbf" if (DATA_DIR / "durham_latest.osm.pbf").e
 OSM_PATH = DATA_DIR / os.environ.get("OSM_FILE", _osm_default)
 # Bus schedules (GTFS), one file per agency serving the coverage box. "file" is the stem in data/: git holds
 # <file>.zip, and the monthly refresh (deploy/refresh-gtfs.sh -> scripts/refresh_gtfs.py) saves newer copies as
-# <file>_latest.zip (untracked), which the app prefers. "urls": NCDOT's state GTFS portal first (refreshed by
-# NCDOT), then the agency's own link. Fares are full adult fares per trip, USD.
+# <file>_latest.zip (untracked), which the app prefers. "urls" are tried in order: the agency's own link, then
+# NCDOT's state GTFS portal (on Dec 30, 2026 its links still served 2025 schedules). Fares: full adult, per trip, USD.
 FEEDS = [
     {"agency": "GoDurham", "file": "gtfs", "fare": 0.0,  # fare-free since 2020
-     "urls": ["https://gtfs.transitportal.org/CurrentGTFS/GoDurham_211/GoDurham.zip",
-              "https://godurham.rideralerts.com/InfoPoint/GTFS-Zip.ashx"]},
+     "urls": ["https://godurham.rideralerts.com/InfoPoint/GTFS-Zip.ashx",
+              "https://gtfs.transitportal.org/CurrentGTFS/GoDurham_211/GoDurham.zip"]},
     # $2.50 full fare, two transfers within two hours included (gotriangle.org/fare-faqs, Dec 2026)
     # "join": routes whose back-to-back trips are one bus loop R5 should let riders stay on (scripts/clean_gtfs.py):
     # the RDU Shuttle runs RTC -> Terminal 1 and Terminal 1 -> Terminal 2 -> RTC as two trips.
     {"agency": "GoTriangle", "file": "gtfs_gotriangle", "fare": float(os.environ.get("GOTRIANGLE_FARE", "2.50")),
      "join": ["RDU"],
-     "urls": ["https://gtfs.transitportal.org/CurrentGTFS/GoTriangle_239/GoTriangle.zip",
-              "https://gotriangle.org/gtfs"]},
+     "urls": ["https://gotriangle.org/gtfs",
+              "https://gtfs.transitportal.org/CurrentGTFS/GoTriangle_239/GoTriangle.zip"]},
     {"agency": "Chapel Hill Transit", "file": "gtfs_chapelhill", "fare": 0.0,  # fare-free since 2002
-     "urls": ["https://gtfs.transitportal.org/CurrentGTFS/Chapel%20Hill%20Transit_205/ChapelHillTransit.zip",
-              "http://mychtransit.org/gtfs"]},
+     "urls": ["http://mychtransit.org/gtfs",
+              "https://gtfs.transitportal.org/CurrentGTFS/Chapel%20Hill%20Transit_205/ChapelHillTransit.zip"]},
 ]
 
 
