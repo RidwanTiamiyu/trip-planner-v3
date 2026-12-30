@@ -50,7 +50,7 @@ sudo docker compose up -d --build --remove-orphans
 
 echo "== 4b Monthly bus-schedule refresh (3rd of each month, 09:17 UTC = early morning in Durham)"
 ( crontab -l 2>/dev/null | grep -v trip-planner-gtfs || true
-  echo "17 9 3 * * bash $APP_DIR/deploy/refresh-gtfs.sh >> $HOME/refresh-gtfs.log 2>&1 # trip-planner-gtfs"
+  echo "17 9 * * 1 bash $APP_DIR/deploy/refresh-gtfs.sh >> $HOME/refresh-gtfs.log 2>&1 # trip-planner-gtfs"
 ) | crontab -
 
 echo "== 4c Yearly road-data refresh (Jan 15, 09:23 UTC)"
