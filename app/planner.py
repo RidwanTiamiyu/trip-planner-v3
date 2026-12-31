@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import urllib.parse
@@ -52,6 +53,8 @@ GMAPS_TRAVELMODE = {"TRANSIT_WALK": "transit", "TRANSIT_BIKE": "transit", "CAR":
 
 WIDE_CRITERIA = ("wait_time", "walking_biking_distance")
 FAR_FROM_STOP_M = 1500  # straight-line; R5 won't plan walks much past ~2 km to/from a bus by itself
+MAX_BUS_TRIP_H = 2  # bus trips are capped at 2 hours (engine_r5r.MAX_TRIP_MIN)
+MAX_STREET_H = 6  # walk/bike-only trips are capped at 6 hours (engine_r5r.MAX_STREET_MIN)
 
 
 def _merge(df, extra):
@@ -198,7 +201,10 @@ def _transit_leg(network, sched, o, d, ui_mode, departure, criteria, cache=None,
             return longer
     if df.empty:
         # R5 found nothing at all (e.g. a date with no bus service): fall back to walking/biking the whole way
-        leg = _street_leg(network, o, d, "BICYCLE" if access == "bike" else "WALK", departure, cache)
+        try:
+            leg = _street_leg(network, o, d, "BICYCLE" if access == "bike" else "WALK", departure, cache)
+        except NoRoute:  # too far to walk/bike the whole way as well: say why instead of blaming the pin
+            raise NoRoute(_no_bus_message(sched, o, d, departure, access)) from None
         leg.update(mode=ui_mode, gmaps=gmaps_url(o, d, ui_mode))
         return _no_transit(leg, sched, o, departure, access)
     # R5 works back from the bus time, so some options "leave" a few minutes before you asked to: drop those
@@ -356,6 +362,35 @@ def _long_access_leg(network, sched, o, d, ui_mode, departure, criteria, access)
             "note": f"Long {access} to the bus: {' and '.join(notes)}. Shown anyway so you can decide."}
 
 
+def _street_fail_message(o, d, ui_mode) -> str:
+    """Too long a trip for the walk/bike time limit, or a pin the streets can't reach."""
+    speed = {"WALK": routing.WALK_SPEED_KMH, "BICYCLE": routing.BIKE_SPEED_KMH}.get(ui_mode)
+    km = math.hypot(d[0] - o[0], (d[1] - o[1]) * math.cos(math.radians(o[0]))) * 111.0
+    limit_h = MAX_STREET_H
+    if speed and km * 1.3 / speed > 0.8 * limit_h:  # roads add ~30% to the straight line
+        verb = "walk" if ui_mode == "WALK" else "bike"
+        return (f"Too far to {verb}: about {km / 1.609:.0f} mi in a straight line, more than the {limit_h:.0f}-hour "
+                f"{verb} the planner will plan.")
+    return "We couldn't find a route between these points. Try moving the pin closer to a street."
+
+
+def _no_bus_message(sched, o, d, departure, access) -> str:
+    """Why a bus trip failed when walking/biking the whole way is too far as well."""
+    verb = "bike" if access == "bike" else "walk"
+    parts = [f"No bus trip under {MAX_BUS_TRIP_H} hours found for this time, and it's too far to {verb} the whole way."]
+    if sched and not sched.in_range(departure.date()):
+        return parts[0] + (f" Bus schedules on file cover {fmt_date(sched.start, year=True)} to "
+                           f"{fmt_date(sched.end, year=True)}.")
+    for label, pt in (("start", o), ("destination", d)):
+        near = _nearest_stop(sched, *pt) if sched else None
+        if near and near[2] > FAR_FROM_STOP_M:
+            parts.append(f"Your {label} is {near[2] * routing.METERS_TO_MILES:.1f} mi from the nearest bus stop ({near[1]}).")
+    if departure.hour >= 20 or departure.hour < 6:
+        parts.append("Buses run less often in the evening, so waits between buses get long.")
+    parts.append("Try an earlier time" + (", or Bus + bike." if access == "walk" else "."))
+    return " ".join(parts)
+
+
 def _no_transit(leg, sched, o, departure, access):
     """Explain why a bus trip came back as walk/bike only, and offer the next bus when that helps."""
     leg["status"] = "no_transit"
@@ -396,7 +431,7 @@ def _no_transit(leg, sched, o, departure, access):
 def _street_leg(network, o, d, ui_mode, departure, cache=None):
     df = _itineraries(network, o, d, ui_mode, departure, cache)
     if df.empty:
-        raise NoRoute("We couldn't find a route between these points. Try moving the pin closer to a street.")
+        raise NoRoute(_street_fail_message(o, d, ui_mode))
     per_option = df.groupby("option").agg(travel_time=("travel_time", "sum"), distance=("distance", "sum"))
     best_opt = per_option["travel_time"].idxmin()
     geoms = df.loc[df["option"] == best_opt, "geometry"]

@@ -244,7 +244,7 @@ def search(query: str, bbox: tuple, focus: tuple) -> list[dict]:
     out, seen = [], set()
     _add(out, seen, airports.for_query(query), bbox)  # "RDU", "CLT airport": the terminals first
     try:
-        _add(out, seen, _local(query, tuple(focus)), bbox)
+        _add(out, seen, _swap_airports(_local(query, tuple(focus))), bbox)
     except Exception as e:
         log.warning("Address search failed for %r: %s", query, e)
     if PHOTON_URL and len(out) < MAX_RESULTS:
@@ -253,6 +253,17 @@ def search(query: str, bbox: tuple, focus: tuple) -> list[dict]:
         except Exception as e:
             log.warning("Photon failed for %r: %s", query, e)
     return out[:MAX_RESULTS]
+
+
+def _swap_airports(results: list[dict]) -> list[dict]:
+    """The map's own entry for an airport (typed by name, e.g. "Raleigh-Durham International") is one point for
+    the whole airport: offer its passenger terminals instead, like a search for "RDU" does."""
+    names = {_norm(name): code for code, (name, _osm, _t) in airports.AIRPORTS.items()}
+    out = []
+    for r in results:
+        code = next((c for n, c in names.items() if _norm(r["label"]).startswith(n)), None)
+        out += airports.terminals(code) if code else [r]
+    return out
 
 
 def reverse(lat: float, lon: float) -> str | None:
