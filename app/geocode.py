@@ -221,11 +221,15 @@ def _local(query: str, focus: tuple) -> list[dict]:
         s -= len(label) / 200.0
         scored.append((s, kind, label, lat, lon))
     scored.sort(key=lambda x: -x[0])
-    out, kept = [], []
+    out, kept, points = [], [], set()
     for _, kind, label, lat, lon in scored:
-        # the same spot mapped twice (e.g. a station's node and its building): keep the better-ranked one
-        if any(k == kind and abs(a - lat) < 0.00025 and abs(b - lon) < 0.0003 for k, a, b in kept):
+        # the same spot mapped twice (e.g. a station's node and its building): keep the better-ranked one.
+        # Exactly the same point (a business mapped with its street address) is one option whatever the kind:
+        # the app keys dropdown options by location, so a second one would be dropped there anyway.
+        point = (round(lat, 6), round(lon, 6))
+        if point in points or any(k == kind and abs(a - lat) < 0.00025 and abs(b - lon) < 0.0003 for k, a, b in kept):
             continue
+        points.add(point)
         kept.append((kind, lat, lon))
         out.append({"label": label, "lat": round(lat, 6), "lon": round(lon, 6)})
         if len(out) >= MAX_RESULTS * 2:
