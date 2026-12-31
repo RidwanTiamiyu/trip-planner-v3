@@ -8,10 +8,10 @@ A Plotly Dash interface over [r5py](https://r5py.readthedocs.io) / [R5](https://
 
 ```
 app/            Dash app: app.py (UI + callbacks), planner.py (trip plans), routing.py (R5 wrapper),
-                schedule.py (GTFS lookups: route names, next bus), geocode.py (address search), slopes.py (DEM slopes),
+                schedule.py (GTFS lookups: route names, next bus), geocode.py (address search from our own map data), slopes.py (DEM slopes),
                 airports.py (airport searches land on the passenger terminal)
-data/           durham.osm.pbf, bus schedules gtfs.zip (GoDurham), gtfs_gotriangle.zip, gtfs_chapelhill.zip, dem.tif (USGS 1/3 arc-second, cropped)
-scripts/        clean_gtfs.py, refresh_gtfs.py + check_gtfs.py (monthly schedule refresh), crop_osm.py, update_data.sh (refresh GTFS/OSM)
+data/           durham.osm.pbf, search_places.csv.gz (address search), bus schedules gtfs.zip (GoDurham), gtfs_gotriangle.zip, gtfs_chapelhill.zip, dem.tif (USGS 1/3 arc-second, cropped)
+scripts/        clean_gtfs.py, refresh_gtfs.py + check_gtfs.py (weekly schedule refresh), crop_osm.py, build_search.py (address-search list), update_data.sh (refresh GTFS/OSM)
 deploy/         oracle-setup.sh (one-shot server setup), refresh-gtfs.sh (monthly cron), refresh-osm.sh (yearly cron),
                 fetch-dem.sh (extra DEM tiles)
 Dockerfile, docker-compose.yml
@@ -90,9 +90,21 @@ the matrix (16.7 vs 16, 22.7 vs 22, 6.0 vs 6 min on three Durham trips); walk an
 ride-hail times are still free-flow (no traffic), and the results list and trip details say so. Rebuild it
 with `javac --release 21 -cp app/vendor/r5r/r5r.jar:data/r5r/r5-v7.6-all.jar` and `jar` (see the source file).
 
-**Airports**: address search returns an airport as the middle of the airfield, which routes to a runway service
-road. `app/airports.py` swaps it for the passenger terminal(s) of NC's ten airports with passenger flights (RDU
-Terminals 1 and 2 in the Durham area), and a search for a code such as "RDU" or "CLT airport" offers them too.
+**Address search** runs on our own map data, with no outside service: `scripts/build_search.py` turns
+`durham.osm.pbf` into `data/search_places.csv.gz` (about 164,000 addresses, 7,600 named places and 12,500 street
+stretches, 3 MB), and `app/geocode.py` loads it into a SQLite full-text index (Python's built-in `sqlite3`, FTS5,
+FTS4 as a fallback) under `data/search/` on first start, a few seconds once. Words match as prefixes ("515 w pett",
+"durham sta"), short forms are indexed too (st, rd, ave, w, e; plus local names such as MLK, UNC, NCCU, RTP), and
+results are ranked by kind, matches in the name itself, exact names and distance from the map centre; most
+searches take under 20 ms. Map pins are named after the address within 60 m, else a named place within 60 m,
+else "Near <street>" within 250 m. The yearly map refresh rebuilds the list (`data/search_places_latest.csv.gz`).
+Until Dec 2026 search used the free public Photon server, which then refused our server's connections; set
+`PHOTON_URL` to a Photon server you run yourself to add its results after ours.
+
+**Airports**: map data puts an airport in the middle of the airfield, which routes to a runway service road.
+`app/airports.py` lists the passenger terminal(s) of NC's ten airports with passenger flights (RDU Terminals 1 and 2,
+at GoTriangle's curb stops, in the Durham area); a search for a code such as "RDU" or "CLT airport" offers them first,
+and a pin dropped at a terminal is named after it.
 
 Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engine-benchmark.md).
 
@@ -110,7 +122,7 @@ Test results and the precompute experiment: [docs/engine-benchmark.md](docs/engi
 | `TIGHT_TRANSFER_MIN` | `3` | Changes of bus with less time than this to spare get a "Tight transfer" warning |
 | `COVERAGE_BBOX` | `-79.10,35.80,-78.70,36.20` | Area the OSM extract covers; clicks and searches outside it are refused politely |
 | `LOCAL_TZ` | `America/New_York` | Time zone for "Leave now" (the server clock is UTC) |
-| `PHOTON_URL` | `https://photon.komoot.io/api/` | Address search ([Photon](https://github.com/komoot/photon), OpenStreetMap data; fair use, self-host if traffic grows) |
+| `PHOTON_URL` | (unset) | Optional: a [Photon](https://github.com/komoot/photon) server you run yourself, to add its results after our own address search |
 | `MAP_TILES` | OpenStreetMap standard tiles | Leaflet tile URL template (no key; see the OSM tile policy) |
 | `CARTO_KEY` | (none) | Optional free [CARTO basemaps key](https://carto.com/basemaps/apikey/): the "Light map" becomes CARTO Positron instead of greyed OSM tiles. Put it in `.env`, never in git |
 | `WALK_SPEED_KMH` / `BIKE_SPEED_KMH` | `4.8` / `16` | Walking (3 mph) and cycling (10 mph) speeds |

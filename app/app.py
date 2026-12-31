@@ -58,6 +58,7 @@ def _warm_up():
     heatmap.start(network)  # Durham access map: load it, or work it out in the background
 
 
+geocode.warm_up()  # address search index: load it (or build it once, a few seconds) in the background
 if os.environ.get("WARM_UP", "1") != "0":
     threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
 else:
@@ -335,7 +336,7 @@ def serve_layout():
         ]),
         html.Footer(className="footer", children=[
             "Map data © ", html.A("OpenStreetMap contributors", href="https://www.openstreetmap.org/copyright", target="_blank"),
-            f". Bus schedules: {routing.agency_list(sched.agencies if sched else None)}. Routing: R5 via " + ("r5py" if routing.ENGINE == "r5py" else "r5r") + ". Address search: Photon by komoot. "
+            f". Bus schedules: {routing.agency_list(sched.agencies if sched else None)}. Routing: R5 via " + ("r5py" if routing.ENGINE == "r5py" else "r5r") + ". Address search: OpenStreetMap data. "
             "Times and ride-hail fares are estimates."]),
     ])
 
